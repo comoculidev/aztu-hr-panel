@@ -45,6 +45,44 @@ export function emekdasSec(db, { q = '', sobe = '', vezife = '', emekdas = '', h
 
 export const AZ = new Intl.Collator('az', { sensitivity: 'base' });
 
+/** ?kecidMin=&kecidMax= → {min, max} (boş — həddsiz). Mənfi və ya kəsr say qəbul edilmir. */
+export function kecidHeddi(q) {
+  const oxu = (v) => {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0) throw new SorguXetasi('Keçid sayı 0 və ya müsbət tam ədəd olmalıdır');
+    return n;
+  };
+  const h = { min: oxu(q.kecidMin), max: oxu(q.kecidMax) };
+  if (h.min !== null && h.max !== null && h.min > h.max) throw new SorguXetasi('Keçid sayı: "ən az" "ən çox"dan böyük ola bilməz');
+  return h;
+}
+
+/** Xülasə sətirləri keçid sayına görə süzülür (ekran da, Excel də eyni süzgəclə). */
+export const kecideGore = (xulase, { min, max }) => xulase.filter((x) => (min === null || x.kecidSay >= min) && (max === null || x.kecidSay <= max));
+
+/**
+ * "Ən çox keçid" səhifəsi: əməkdaşlar keçid sayına görə (çoxdan aza). Bir SQL sorğusu ilə sayılır — davamiyyət hesabı
+ * (hesabatQur) lazım deyil, ona görə 1 illik aralıqda da tezdir. siralama: kecid | giris | cixis.
+ */
+export function kecidReytinqi(db, emekdaslar, bas, son, { min = null, max = null, siralama = 'kecid', limit = 50 } = {}) {
+  const say = new Map(db.prepare(`SELECT emekdas_id, SUM(istiqamet = 'giris') AS giris, SUM(istiqamet = 'cixis') AS cixis,
+      COUNT(DISTINCT tarix) AS gun FROM hadiseler WHERE kateqoriya = 'emekdas' AND tarix BETWEEN ? AND ? GROUP BY emekdas_id`)
+    .all(bas, son).map((r) => [r.emekdas_id, r]));
+  const acar = { giris: 'girisSay', cixis: 'cixisSay' }[siralama] ?? 'kecidSay';
+  const siyahi = [];
+  for (const e of emekdaslar) {
+    const s = say.get(e.id);
+    const girisSay = s?.giris ?? 0;
+    const cixisSay = s?.cixis ?? 0;
+    const x = { id: e.id, ad: e.ad, soyad: e.soyad, ata: e.ata, sobe: e.sobe, vezife: e.vezife, sekil_var: e.sekil_var,
+      girisSay, cixisSay, kecidSay: girisSay + cixisSay, gun: s?.gun ?? 0 };
+    if ((min === null || x.kecidSay >= min) && (max === null || x.kecidSay <= max)) siyahi.push(x);
+  }
+  siyahi.sort((a, b) => b[acar] - a[acar] || b.kecidSay - a.kecidSay || AZ.compare(a.soyad, b.soyad) || AZ.compare(a.ad, b.ad));
+  return { cem: siyahi.length, siyahi: limit ? siyahi.slice(0, limit) : siyahi };
+}
+
 /** {emekdas_id: {tarix: [hadisə]}} — bir sorğu ilə (hər əməkdaş üçün ayrıca sorğu yox) */
 export function hadiseXeritesi(db, ids, bas, son) {
   const x = new Map(ids.map((id) => [id, new Map()]));
@@ -96,7 +134,15 @@ export function hesabatQur(db, k, emekdaslar, bas, son) {
       id: e.id, ad: e.ad, soyad: e.soyad, ata: e.ata, sobe: e.sobe, vezife: e.vezife, aktiv: e.aktiv,
       gelenGun: 0, gelmeyenGun: 0, isdeSan: 0, olmamaSan: 0, gecikmeSayi: 0, gecikmeSan: 0, natamamGun: 0,
       ortaGelis: null, qrafik: qrafikQisa(qrafik(e.id, son)),
+      // keçid sayı (27.11): müddətdəki bütün girişlər və çıxışlar, istirahət günləri də — "ən çox girib-çıxanlar"
+      girisSay: 0, cixisSay: 0, kecidSay: 0,
     };
+    for (const hs of gunX.values()) {
+      for (const h of hs) {
+        if (h.istiqamet === 'giris') x.girisSay += 1; else x.cixisSay += 1;
+      }
+    }
+    x.kecidSay = x.girisSay + x.cixisSay;
     let gelisCem = 0;
     for (const tarix of butunGunler) {
       const hadiseler = gunX.get(tarix) ?? [];

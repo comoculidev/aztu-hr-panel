@@ -20,6 +20,11 @@ branch `server-panel-test`) əməkdaş keçidlərini qəbul edən və HR üçün
   4. **Hesabat** — gün, ay, son 7 gün və ya aralıq; şöbə, vəzifə, axtarış; sıralanan, səhifələnən (25 / 50 / 100 / 200 sətir) xülasə cədvəli (davamiyyət %,
      gəlmədiyi gün, işdə, kənarda, gecikmə, orta gəliş); əməkdaşa klik → yan pəncərədə onun günləri və öz Excel-i;
      **Excel-ə çıxar** — ekranda nə seçilibsə (Xülasə, Gündəlik, Parametrlər vərəqləri).
+     Hər əməkdaşın **giriş, çıxış və cəmi keçid sayı** (sütun, sıralanır) və **keçid sayı süzgəci** (ən az — ən çox);
+     süzgəc Excel-ə də düşür.
+  5. **Ən çox keçid** — əməkdaşlar giriş-çıxış sayına görə (çoxdan aza): cəmi / giriş / çıxışa görə sıralama, ilk 10–100
+     və ya hamısı, keçid sayı süzgəci, tarix, şöbə, vəzifə, axtarış; sətrə klik → əməkdaşın kartı. Yalnız əməkdaşlar
+     (tələbə və tanınmayan HR-a adsız gəlir).
   - Açıq / tünd tema (yan menyuda), mobil görünüş, "son yenilənmə" vaxtı.
 
 Dizayn və API razılaşması: [docs/dizayn.md](docs/dizayn.md).

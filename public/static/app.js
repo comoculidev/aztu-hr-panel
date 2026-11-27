@@ -1,4 +1,4 @@
-// AzTU HR paneli — brauzer tərəfi (çərçivəsiz). Səhifələr: #/umumi, #/emekdaslar, #/emekdas/<id>, #/hesabat, #/qrafikler.
+// AzTU HR paneli — brauzer tərəfi (çərçivəsiz). Səhifələr: #/umumi, #/emekdaslar, #/emekdas/<id>, #/hesabat, #/kecidler, #/qrafikler.
 // Təhlükəsizlik: serverdən gələn hər mətn esc() ilə və ya textContent ilə yazılır. CSP daxili style atributunu
 // qadağan edir — mövqe/en dəyərləri data-x / data-w atributlarından JS ilə (el.style) qoyulur.
 
@@ -767,13 +767,29 @@ async function emekdasSehife(id) {
 }
 
 // ================================================================ 3. HESABAT
-const H = { m: { nov: 'ay' }, q: '', sobe: '', vezife: '', sira: 'soyad', artan: true, xulase: [], sehife: 0, olcu: 50 };
+const H = { m: { nov: 'ay' }, q: '', sobe: '', vezife: '', kecidMin: '', kecidMax: '', sira: 'soyad', artan: true, xulase: [], sehife: 0, olcu: 50 };
 
 function hesabatParam(emekdas) {
   const p = new URLSearchParams({ bas: H.m.bas, son: H.m.son });
   for (const k of ['q', 'sobe', 'vezife']) if (H[k]) p.set(k, H[k]);
+  // keçid sayı süzgəci yalnız siyahıya aiddir: seçilmiş əməkdaşın günləri (yan pəncərə) onsuz da onundur
+  if (!emekdas) for (const k of ['kecidMin', 'kecidMax']) if (H[k] !== '') p.set(k, H[k]);
   if (emekdas) p.set('emekdas', emekdas);
   return p;
+}
+const kecidSuzgeci = (prefiks, v) => `<span class="kecid-suzgec" role="group" aria-label="Keçid sayı">Keçid sayı
+  <input type="number" min="0" step="1" id="${prefiks}-min" placeholder="ən az" value="${esc(v.kecidMin)}" aria-label="Keçid sayı, ən az">
+  <span class="alt-metn">—</span>
+  <input type="number" min="0" step="1" id="${prefiks}-max" placeholder="ən çox" value="${esc(v.kecidMax)}" aria-label="Keçid sayı, ən çox"></span>`;
+function kecidSuzgeciQosul(prefiks, v, deyisdi) {
+  for (const [s, a] of [['min', 'kecidMin'], ['max', 'kecidMax']]) {
+    $(`#${prefiks}-${s}`).addEventListener('input', debounce((e) => {
+      const d = e.target.value.trim();
+      if (d !== '' && !/^\d+$/.test(d)) return;          // yazılarkən yarımçıq dəyər göndərilmir
+      v[a] = d;
+      deyisdi();
+    }, 400));
+  }
 }
 const davamiyyet = (x) => { const c = x.gelenGun + x.gelmeyenGun; return c ? Math.round((x.gelenGun / c) * 100) : null; };
 
@@ -786,6 +802,7 @@ async function hesabatSehife() {
       <label class="sahe">${IKON.axtar}<input type="search" id="h-q" placeholder="Əməkdaş axtar…" value="${esc(H.q)}" aria-label="Axtarış"></label>
       <select id="h-sobe" aria-label="Şöbə"><option value="">Bütün şöbələr</option></select>
       <select id="h-vezife" aria-label="Vəzifə"><option value="">Bütün vəzifələr</option></select>
+      ${kecidSuzgeci('h', H)}
     </div>
     <div id="h-xulase"></div>
     <section class="kart"><div class="kart-bas"><h2 id="h-bas">Əməkdaşlar üzrə</h2><span class="alt-metn" id="h-izah"></span></div>
@@ -794,6 +811,7 @@ async function hesabatSehife() {
   const q = $('#h-q');
   q.addEventListener('input', debounce(() => { H.q = q.value; hesabatYukle(); }));
   for (const [id, a] of [['#h-sobe', 'sobe'], ['#h-vezife', 'vezife']]) $(id).addEventListener('change', (e) => { H[a] = e.target.value; hesabatYukle(); });
+  kecidSuzgeciQosul('h', H, hesabatYukle);
   $('#h-excel').addEventListener('click', (e) => excelEndir(hesabatParam(), e.currentTarget));
   filtrlerAl().then((f) => {
     $('#h-sobe').innerHTML = secimler(f.sobeler, H.sobe, 'Bütün şöbələr');
@@ -805,7 +823,8 @@ async function hesabatSehife() {
 async function hesabatYukle() {
   const qab = $('#h-cedvel');
   if (!qab) return;
-  const f = [H.sobe, H.vezife, H.q && `"${H.q}"`].filter(Boolean);
+  const hedd = H.kecidMin !== '' && H.kecidMax !== '' ? `${H.kecidMin}–${H.kecidMax}` : H.kecidMin !== '' ? `≥ ${H.kecidMin}` : H.kecidMax !== '' ? `≤ ${H.kecidMax}` : '';
+  const f = [H.sobe, H.vezife, H.q && `"${H.q}"`, hedd && `keçid ${hedd}`].filter(Boolean);
   $('#h-izah').textContent = `${muddetMetni(H.m)} · Excel: ${f.length ? f.join(', ') : 'bütün aktiv əməkdaşlar'}`;
   qab.classList.add('gozle');
   try {
@@ -821,6 +840,7 @@ async function hesabatYukle() {
       ['Gəlmədiyi iş günü (cəmi)', reqem(cem('gelmeyenGun'))],
       ['Gecikmə (cəmi)', `${reqem(cem('gecikmeSayi'))} dəfə`],
       ['Kənarda olma (cəmi)', muddetSoz(cem('olmamaSan'))],
+      ['Keçid (cəmi)', `${reqem(cem('kecidSay'))}<span class="alt-metn"> · giriş ${reqem(cem('girisSay'))}, çıxış ${reqem(cem('cixisSay'))}</span>`],
     ].map(([a, d]) => `<div class="gosterici kart"><div class="etiket">${a}</div><div class="reqem">${d}</div></div>`).join('')}</div><br>`;
     $('#h-bas').textContent = `Əməkdaşlar üzrə — ${reqem(n)}`;
     H.sehife = 0;                           // süzgəc və ya tarix dəyişdi — birinci səhifədən
@@ -840,7 +860,9 @@ const SUTUNLAR = [
   ['olmamaSan', 'Kənarda', (x) => x.olmamaSan],
   ['gecikmeSayi', 'Gecikmə', (x) => x.gecikmeSayi],
   ['ortaGelis', 'Orta gəliş', (x) => x.ortaGelis ?? '99'],
+  ['kecidSay', 'Keçid', (x) => x.kecidSay],
 ];
+const AZALAN = ['isdeSan', 'olmamaSan', 'gecikmeSayi', 'kecidSay'];      // ilk klikdə çoxdan aza
 const AZ = new Intl.Collator('az', { sensitivity: 'base', numeric: true });
 
 // Səhifələmə: "1–50 / 1 027", ‹ 1 … 4 5 6 … 21 ›, səhifədə neçə sətir. v: { sehife (0-dan), olcu }
@@ -907,7 +929,8 @@ function hesabatCedvel() {
       <td class="r"><b>${muddetSoz(x.isdeSan)}</b></td>
       <td class="r">${muddetSoz(x.olmamaSan)}</td>
       <td class="r">${x.gecikmeSayi ? `${x.gecikmeSayi} dəfə<div class="alt">${muddetSoz(x.gecikmeSan)}</div>` : '<span class="alt-metn">—</span>'}</td>
-      <td class="r">${x.ortaGelis ?? '—'}</td></tr>`;
+      <td class="r">${x.ortaGelis ?? '—'}</td>
+      <td class="r" title="giriş ${reqem(x.girisSay)}, çıxış ${reqem(x.cixisSay)}"><b>${reqem(x.kecidSay)}</b><div class="alt">${reqem(x.girisSay)} / ${reqem(x.cixisSay)}</div></td></tr>`;
   }).join('')}</tbody></table>`
     : '<div class="bos"><b>Süzgəcə uyğun əməkdaş yoxdur</b></div>';
   yerlesdir(qab);
@@ -918,7 +941,7 @@ function hesabatCedvel() {
   for (const th of $$('th[data-sira]', qab)) {
     const sira = () => {
       if (H.sira === th.dataset.sira) H.artan = !H.artan;
-      else { H.sira = th.dataset.sira; H.artan = !['isdeSan', 'olmamaSan', 'gecikmeSayi'].includes(H.sira); }
+      else { H.sira = th.dataset.sira; H.artan = !AZALAN.includes(H.sira); }
       H.sehife = 0;
       hesabatCedvel();
     };
@@ -929,6 +952,89 @@ function hesabatCedvel() {
     const ac = () => cekmeceAc(tr.dataset.id);
     tr.addEventListener('click', ac);
     tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ac(); });
+  }
+}
+
+// ================================================================ ƏN ÇOX KEÇİD: əməkdaşlar keçid sayına görə (27.11)
+// Yalnız əməkdaşlar (tələbə və tanınmayanlar HR-a adsız gəlir). Sayma serverdə bir sorğu ilədir — 1 illik aralıq da tezdir.
+const KC = { m: { nov: 'son7' }, q: '', sobe: '', vezife: '', kecidMin: '', kecidMax: '', siralama: 'kecid', limit: 50 };
+const KC_SIRALAMA = { kecid: 'Cəmi keçid', giris: 'Giriş', cixis: 'Çıxış' };
+const KC_LIMIT = [10, 25, 50, 100, 0];
+
+function kecidParam() {
+  const p = new URLSearchParams({ bas: KC.m.bas, son: KC.m.son, siralama: KC.siralama, limit: String(KC.limit) });
+  for (const k of ['q', 'sobe', 'vezife', 'kecidMin', 'kecidMax']) if (KC[k] !== '') p.set(k, KC[k]);
+  return p;
+}
+
+async function kecidlerSehife() {
+  sehife.innerHTML = `
+    <div class="sehife-bas"><div><h1>Ən çox keçid</h1><p>Əməkdaşlar giriş-çıxış sayına görə — kim binaya ən çox girib-çıxıb.</p></div></div>
+    <div class="filtr-setri" id="k-muddet"></div>
+    <div class="filtr-setri">
+      <label class="sahe">${IKON.axtar}<input type="search" id="k-q" placeholder="Əməkdaş axtar…" value="${esc(KC.q)}" aria-label="Axtarış"></label>
+      <select id="k-sobe" aria-label="Şöbə"><option value="">Bütün şöbələr</option></select>
+      <select id="k-vezife" aria-label="Vəzifə"><option value="">Bütün vəzifələr</option></select>
+      ${kecidSuzgeci('k', KC)}
+    </div>
+    <div class="filtr-setri">
+      <div class="seq" role="group" aria-label="Sıralama">${Object.entries(KC_SIRALAMA).map(([a, ad]) => `<button type="button"
+        data-kc-sira="${a}" class="${KC.siralama === a ? 'aktiv' : ''}" aria-pressed="${KC.siralama === a}">${ad}</button>`).join('')}</div>
+      <label class="olcu-sec">Göstər <select id="k-limit" aria-label="Neçə əməkdaş">${KC_LIMIT.map((n) => `<option value="${n}"${n === KC.limit ? ' selected' : ''}>${n ? `ilk ${n}` : 'hamısı'}</option>`).join('')}</select></label>
+    </div>
+    <section class="kart"><div class="kart-bas"><h2 id="k-bas">Əməkdaşlar</h2><span class="alt-metn" id="k-izah"></span></div>
+      <div class="cedvel-qab cerceve" id="k-cedvel"></div></section>`;
+  muddetQur($('#k-muddet'), KC.m, ['gun', 'ay', 'son7', 'araliq'], kecidlerYukle);
+  const q = $('#k-q');
+  q.addEventListener('input', debounce(() => { KC.q = q.value; kecidlerYukle(); }));
+  for (const [id, a] of [['#k-sobe', 'sobe'], ['#k-vezife', 'vezife']]) $(id).addEventListener('change', (e) => { KC[a] = e.target.value; kecidlerYukle(); });
+  kecidSuzgeciQosul('k', KC, kecidlerYukle);
+  $('#k-limit').addEventListener('change', (e) => { KC.limit = Number(e.target.value); kecidlerYukle(); });
+  for (const d of $$('[data-kc-sira]')) {
+    d.addEventListener('click', () => {
+      KC.siralama = d.dataset.kcSira;
+      for (const b of $$('[data-kc-sira]')) { b.classList.toggle('aktiv', b === d); b.setAttribute('aria-pressed', String(b === d)); }
+      kecidlerYukle();
+    });
+  }
+  filtrlerAl().then((f) => {
+    $('#k-sobe').innerHTML = secimler(f.sobeler, KC.sobe, 'Bütün şöbələr');
+    $('#k-vezife').innerHTML = secimler(f.vezifeler, KC.vezife, 'Bütün vəzifələr');
+  }).catch(() => {});
+  await kecidlerYukle();
+}
+
+async function kecidlerYukle() {
+  const qab = $('#k-cedvel');
+  if (!qab) return;
+  $('#k-izah').textContent = muddetMetni(KC.m);
+  qab.classList.add('gozle');
+  try {
+    const r = await api(`/api/kecid-reytinqi?${kecidParam()}`);
+    if (!qab.isConnected) return;
+    const acar = { giris: 'girisSay', cixis: 'cixisSay' }[r.siralama] ?? 'kecidSay';
+    const en = Math.max(1, ...r.siyahi.map((x) => x[acar]));
+    $('#k-bas').textContent = `Əməkdaşlar — ${reqem(r.siyahi.length)}${r.cem > r.siyahi.length ? ` / ${reqem(r.cem)}` : ''}`;
+    qab.innerHTML = r.siyahi.length ? `<table class="cedvel-sixi"><thead><tr><th class="r">#</th><th>Əməkdaş</th><th>Şöbə / vəzifə</th>
+        <th class="r">Giriş</th><th class="r">Çıxış</th><th class="r">Cəmi</th><th class="r">Gəldiyi gün</th><th class="kc-zolaq-th">${KC_SIRALAMA[r.siralama]}</th></tr></thead>
+      <tbody>${r.siyahi.map((x, i) => `<tr class="klik" data-id="${esc(x.id)}" tabindex="0">
+        <td class="r alt-metn">${i + 1}</td>
+        <td class="metn"><span class="adam">${avatar(x, 'avatar kicik')}<span><b>${esc(`${x.soyad} ${x.ad}`)}</b><span class="alt">${esc(x.ata)}</span></span></span></td>
+        <td class="metn">${esc(x.sobe)}<span class="alt">${esc(x.vezife)}</span></td>
+        <td class="r">${reqem(x.girisSay)}</td><td class="r">${reqem(x.cixisSay)}</td><td class="r"><b>${reqem(x.kecidSay)}</b></td>
+        <td class="r">${reqem(x.gun)}</td>
+        <td class="kc-zolaq"><div class="zolaq"><i data-w="${Math.round((x[acar] / en) * 100)}"></i></div></td></tr>`).join('')}</tbody></table>`
+      : '<div class="bos"><b>Süzgəcə uyğun əməkdaş yoxdur</b></div>';
+    yerlesdir(qab);
+    for (const tr of $$('tr[data-id]', qab)) {
+      const ac = () => { location.hash = kartUrl(tr.dataset.id); };
+      tr.addEventListener('click', ac);
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ac(); });
+    }
+  } catch (e) {
+    qab.innerHTML = xetaHtml(e);
+  } finally {
+    qab.classList.remove('gozle');
   }
 }
 
@@ -1342,6 +1448,7 @@ async function yonlendir() {
   if (yol === 'emekdaslar') return emekdaslarSehife();
   if (yol === 'emekdas' && param) return emekdasSehife(decodeURIComponent(param));
   if (yol === 'hesabat') return hesabatSehife();
+  if (yol === 'kecidler') return kecidlerSehife();
   if (yol === 'hadiseler') return hadiselerSehife();
   if (yol === 'qrafikler') return qrafiklerSehife();
   if (location.hash && location.hash !== '#/umumi') history.replaceState(null, '', '#/umumi');

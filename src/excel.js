@@ -39,6 +39,8 @@ export async function excelYaz({ setirler, xulase }, { bas, son, filtr, istifade
     { header: 'Cəmi gecikmə', key: 'gecikme', width: 11, style: { numFmt: VAXT } },
     { header: 'Orta gəliş', key: 'ortaGelis', width: 10 },
     { header: 'Natamam gün (giriş/çıxış görünməyib)', key: 'natamamGun', width: 16 },
+    { header: 'Giriş sayı', key: 'girisSay', width: 9 }, { header: 'Çıxış sayı', key: 'cixisSay', width: 9 },
+    { header: 'Cəmi keçid', key: 'kecidSay', width: 9 },
   ];
   for (const e of xulase) {
     x.addRow({ ...e, qrafik: qrafikYaz(e.qrafik, true), isde: gun(e.isdeSan), olmama: gun(e.olmamaSan), olmamaSoz: muddetSoz(e.olmamaSan), gecikme: gun(e.gecikmeSan), ortaGelis: e.ortaGelis ?? '—' });

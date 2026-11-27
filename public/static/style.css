@@ -126,6 +126,12 @@ svg { flex: none; }
 /* ================================================================ idarəetmə elementləri */
 .filtr-setri { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
 .filtr-setri .bosluq { flex: 1; }
+/* keçid sayı süzgəci (27.11): "Keçid sayı [ən az] — [ən çox]" */
+.kecid-suzgec { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.kecid-suzgec input { width: 84px; }
+.kc-zolaq { min-width: 140px; }
+.kc-zolaq .zolaq { margin-top: 0; }
+.kc-zolaq-th { min-width: 140px; }
 .seq { display: inline-flex; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; box-shadow: var(--shadow); }
 .seq button {
   border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; cursor: pointer; color: var(--ink-2);
@@ -134,7 +140,7 @@ svg { flex: none; }
 .seq button:hover { background: var(--surface-3); color: var(--ink); }
 .seq button.aktiv { background: var(--accent); color: var(--accent-ink); }
 .seq button .n { font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
-input[type=text], input[type=search], input[type=date], input[type=month], input[type=password], input[type=time], input[type=file], select {
+input[type=text], input[type=search], input[type=number], input[type=date], input[type=month], input[type=password], input[type=time], input[type=file], select {
   background: var(--surface); border: 1px solid var(--line-2); border-radius: 9px; padding: 7px 11px; min-height: 38px;
   box-shadow: var(--shadow);
 }

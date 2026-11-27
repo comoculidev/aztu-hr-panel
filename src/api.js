@@ -4,7 +4,7 @@ import { GirisLimiti, kukiOxu, parolYoxla, sessiyaAc, sessiyaBagla, sessiyaTap }
 import { buGun, indiYaz } from './db.js';
 import { excelYaz } from './excel.js';
 import { isGunudur } from './davamiyyet.js';
-import { AZ, SorguXetasi, araliq, emekdasSec, gunSetri, hesabatQur, qrafikQisa } from './hesabat.js';
+import { AZ, SorguXetasi, araliq, emekdasSec, gunSetri, hesabatQur, kecidHeddi, kecideGore, kecidReytinqi, qrafikQisa } from './hesabat.js';
 import { ipNormal, siqnalCemi, siqnallariOxu } from './ingest.js';
 import { qrafikTap, qrafikXeritesi } from './qrafik.js';
 import { qrafikRouter } from './qrafikApi.js';
@@ -234,24 +234,46 @@ export function apiRouter(db, k, log = console) {
 
   const hesabatFiltri = (q) => ({ q: str(q.q), sobe: str(q.sobe), vezife: str(q.vezife), emekdas: str(q.emekdas, 300) });
 
+  /** Hesabat + keçid sayı süzgəci (kecidMin, kecidMax): süzülən əməkdaşın günləri də cədvəldən çıxır */
+  function suzulmusHesabat(q, emekdaslar, bas, son) {
+    const h = hesabatQur(db, k, emekdaslar, bas, son);
+    const hedd = kecidHeddi(q);
+    if (hedd.min === null && hedd.max === null) return { ...h, hedd };
+    const xulase = kecideGore(h.xulase, hedd);
+    const qalan = new Set(xulase.map((x) => x.id));
+    return { xulase, setirler: h.setirler.filter((s) => qalan.has(s.emekdas)), hedd };
+  }
+  const heddMetni = ({ min, max }) => (min === null && max === null ? ''
+    : `keçid sayı: ${min !== null && max !== null ? `${min}–${max}` : min !== null ? `≥ ${min}` : `≤ ${max}`}`);
+
   r.get('/hesabat', (req, res) => {
     const { bas, son } = araliq(req.query);
     const f = hesabatFiltri(req.query);
-    const h = hesabatQur(db, k, emekdasSec(db, f), bas, son);
+    const h = suzulmusHesabat(req.query, emekdasSec(db, f), bas, son);
     // bütün əməkdaşlar üçün gün-gün cədvəl böyükdür: ekrana yalnız xülasə, seçilmiş əməkdaş üçün günlər də
     res.json({ bas, son, xulase: h.xulase, setirler: f.emekdas ? h.setirler : undefined });
+  });
+
+  // "Ən çox keçid" səhifəsi: ?bas&son&q&sobe&vezife&kecidMin&kecidMax&siralama=kecid|giris|cixis&limit=0..1000 (0 — hamısı)
+  r.get('/kecid-reytinqi', (req, res) => {
+    const { bas, son } = araliq(req.query);
+    const hedd = kecidHeddi(req.query);
+    const limit = Math.min(1000, Math.max(0, Number.parseInt(req.query.limit ?? '50', 10) || 0));
+    const siralama = ['giris', 'cixis'].includes(req.query.siralama) ? req.query.siralama : 'kecid';
+    const r_ = kecidReytinqi(db, emekdasSec(db, hesabatFiltri(req.query)), bas, son, { ...hedd, siralama, limit });
+    res.json({ bas, son, siralama, ...r_ });
   });
 
   r.get('/hesabat/excel', asinxron(async (req, res) => {
     const { bas, son } = araliq(req.query);
     const f = hesabatFiltri(req.query);
     const emekdaslar = emekdasSec(db, f);
-    const h = hesabatQur(db, k, emekdaslar, bas, son);
+    const h = suzulmusHesabat(req.query, emekdaslar, bas, son);
     const filtr = [f.q && `axtarış "${f.q}"`, f.sobe && `şöbə: ${f.sobe}`, f.vezife && `vəzifə: ${f.vezife}`,
-      f.emekdas && emekdaslar[0] && `əməkdaş: ${emekdaslar[0].ad} ${emekdaslar[0].soyad}`].filter(Boolean).join(', ');
+      f.emekdas && emekdaslar[0] && `əməkdaş: ${emekdaslar[0].ad} ${emekdaslar[0].soyad}`, heddMetni(h.hedd)].filter(Boolean).join(', ');
     const buf = await excelYaz(h, { bas, son, filtr, istifadeci: req.istifadeci.ad, k });
     const ad = `davamiyyet_${bas}${bas === son ? '' : `_${son}`}.xlsx`;
-    log.info(`excel: ${req.istifadeci.ad} — ${ad} (${emekdaslar.length} əməkdaş${filtr ? `, ${filtr}` : ''})`);
+    log.info(`excel: ${req.istifadeci.ad} — ${ad} (${h.xulase.length} əməkdaş${filtr ? `, ${filtr}` : ''})`);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${ad}"`,
