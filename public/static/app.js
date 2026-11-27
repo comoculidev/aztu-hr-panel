@@ -957,12 +957,13 @@ function hesabatCedvel() {
 
 // ================================================================ ƏN ÇOX KEÇİD: əməkdaşlar keçid sayına görə (27.11)
 // Yalnız əməkdaşlar (tələbə və tanınmayanlar HR-a adsız gəlir). Sayma serverdə bir sorğu ilədir — 1 illik aralıq da tezdir.
-const KC = { m: { nov: 'son7' }, q: '', sobe: '', vezife: '', kecidMin: '', kecidMax: '', siralama: 'kecid', limit: 50 };
+// səhifələmə Hesabat kimi (sehifelemeQur): siyahının hamısı bir dəfə gəlir (~1 000 əməkdaş), səhifələr brauzerdə
+const KC = { m: { nov: 'son7' }, q: '', sobe: '', vezife: '', kecidMin: '', kecidMax: '', siralama: 'kecid',
+  siyahi: [], acar: 'kecidSay', en: 1, sehife: 0, olcu: 25 };
 const KC_SIRALAMA = { kecid: 'Cəmi keçid', giris: 'Giriş', cixis: 'Çıxış' };
-const KC_LIMIT = [10, 25, 50, 100, 0];
 
 function kecidParam() {
-  const p = new URLSearchParams({ bas: KC.m.bas, son: KC.m.son, siralama: KC.siralama, limit: String(KC.limit) });
+  const p = new URLSearchParams({ bas: KC.m.bas, son: KC.m.son, siralama: KC.siralama, limit: '0' });
   for (const k of ['q', 'sobe', 'vezife', 'kecidMin', 'kecidMax']) if (KC[k] !== '') p.set(k, KC[k]);
   return p;
 }
@@ -980,16 +981,14 @@ async function kecidlerSehife() {
     <div class="filtr-setri">
       <div class="seq" role="group" aria-label="Sıralama">${Object.entries(KC_SIRALAMA).map(([a, ad]) => `<button type="button"
         data-kc-sira="${a}" class="${KC.siralama === a ? 'aktiv' : ''}" aria-pressed="${KC.siralama === a}">${ad}</button>`).join('')}</div>
-      <label class="olcu-sec">Göstər <select id="k-limit" aria-label="Neçə əməkdaş">${KC_LIMIT.map((n) => `<option value="${n}"${n === KC.limit ? ' selected' : ''}>${n ? `ilk ${n}` : 'hamısı'}</option>`).join('')}</select></label>
     </div>
     <section class="kart"><div class="kart-bas"><h2 id="k-bas">Əməkdaşlar</h2><span class="alt-metn" id="k-izah"></span></div>
-      <div class="cedvel-qab cerceve" id="k-cedvel"></div></section>`;
+      <div class="cedvel-qab cerceve" id="k-cedvel"></div><div id="k-sehifeleme"></div></section>`;
   muddetQur($('#k-muddet'), KC.m, ['gun', 'ay', 'son7', 'araliq'], kecidlerYukle);
   const q = $('#k-q');
   q.addEventListener('input', debounce(() => { KC.q = q.value; kecidlerYukle(); }));
   for (const [id, a] of [['#k-sobe', 'sobe'], ['#k-vezife', 'vezife']]) $(id).addEventListener('change', (e) => { KC[a] = e.target.value; kecidlerYukle(); });
   kecidSuzgeciQosul('k', KC, kecidlerYukle);
-  $('#k-limit').addEventListener('change', (e) => { KC.limit = Number(e.target.value); kecidlerYukle(); });
   for (const d of $$('[data-kc-sira]')) {
     d.addEventListener('click', () => {
       KC.siralama = d.dataset.kcSira;
@@ -1012,30 +1011,48 @@ async function kecidlerYukle() {
   try {
     const r = await api(`/api/kecid-reytinqi?${kecidParam()}`);
     if (!qab.isConnected) return;
-    const acar = { giris: 'girisSay', cixis: 'cixisSay' }[r.siralama] ?? 'kecidSay';
-    const en = Math.max(1, ...r.siyahi.map((x) => x[acar]));
-    $('#k-bas').textContent = `Əməkdaşlar — ${reqem(r.siyahi.length)}${r.cem > r.siyahi.length ? ` / ${reqem(r.cem)}` : ''}`;
-    qab.innerHTML = r.siyahi.length ? `<table class="cedvel-sixi"><thead><tr><th class="r">#</th><th>Əməkdaş</th><th>Şöbə / vəzifə</th>
-        <th class="r">Giriş</th><th class="r">Çıxış</th><th class="r">Cəmi</th><th class="r">Gəldiyi gün</th><th class="kc-zolaq-th">${KC_SIRALAMA[r.siralama]}</th></tr></thead>
-      <tbody>${r.siyahi.map((x, i) => `<tr class="klik" data-id="${esc(x.id)}" tabindex="0">
-        <td class="r alt-metn">${i + 1}</td>
-        <td class="metn"><span class="adam">${avatar(x, 'avatar kicik')}<span><b>${esc(`${x.soyad} ${x.ad}`)}</b><span class="alt">${esc(x.ata)}</span></span></span></td>
-        <td class="metn">${esc(x.sobe)}<span class="alt">${esc(x.vezife)}</span></td>
-        <td class="r">${reqem(x.girisSay)}</td><td class="r">${reqem(x.cixisSay)}</td><td class="r"><b>${reqem(x.kecidSay)}</b></td>
-        <td class="r">${reqem(x.gun)}</td>
-        <td class="kc-zolaq"><div class="zolaq"><i data-w="${Math.round((x[acar] / en) * 100)}"></i></div></td></tr>`).join('')}</tbody></table>`
-      : '<div class="bos"><b>Süzgəcə uyğun əməkdaş yoxdur</b></div>';
-    yerlesdir(qab);
-    for (const tr of $$('tr[data-id]', qab)) {
-      const ac = () => { location.hash = kartUrl(tr.dataset.id); };
-      tr.addEventListener('click', ac);
-      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ac(); });
-    }
+    KC.siyahi = r.siyahi;
+    KC.acar = { giris: 'girisSay', cixis: 'cixisSay' }[r.siralama] ?? 'kecidSay';
+    KC.en = Math.max(1, ...r.siyahi.map((x) => x[KC.acar]));     // zolaq ən çoxa nisbətən (bütün siyahı üzrə, səhifə üzrə yox)
+    KC.siralamaAd = KC_SIRALAMA[r.siralama];
+    $('#k-bas').textContent = `Əməkdaşlar — ${reqem(r.cem)}`;
+    KC.sehife = 0;                          // süzgəc, tarix və ya sıralama dəyişdi — birinci səhifədən
+    kecidlerCedvel();
   } catch (e) {
     qab.innerHTML = xetaHtml(e);
+    $('#k-sehifeleme').innerHTML = '';
   } finally {
     qab.classList.remove('gozle');
   }
+}
+
+function kecidlerCedvel() {
+  const qab = $('#k-cedvel');
+  if (!qab) return;
+  KC.sehife = Math.min(KC.sehife, Math.max(0, Math.ceil(KC.siyahi.length / KC.olcu) - 1));
+  const bas = KC.sehife * KC.olcu;
+  const gorunen = KC.siyahi.slice(bas, bas + KC.olcu);
+  const { acar, en } = KC;
+  qab.innerHTML = gorunen.length ? `<table class="cedvel-sixi"><thead><tr><th class="r">#</th><th>Əməkdaş</th><th>Şöbə / vəzifə</th>
+      <th class="r">Giriş</th><th class="r">Çıxış</th><th class="r">Cəmi</th><th class="r">Gəldiyi gün</th><th class="kc-zolaq-th">${KC.siralamaAd}</th></tr></thead>
+    <tbody>${gorunen.map((x, i) => `<tr class="klik" data-id="${esc(x.id)}" tabindex="0">
+      <td class="r alt-metn">${bas + i + 1}</td>
+      <td class="metn"><span class="adam">${avatar(x, 'avatar kicik')}<span><b>${esc(`${x.soyad} ${x.ad}`)}</b><span class="alt">${esc(x.ata)}</span></span></span></td>
+      <td class="metn">${esc(x.sobe)}<span class="alt">${esc(x.vezife)}</span></td>
+      <td class="r">${reqem(x.girisSay)}</td><td class="r">${reqem(x.cixisSay)}</td><td class="r"><b>${reqem(x.kecidSay)}</b></td>
+      <td class="r">${reqem(x.gun)}</td>
+      <td class="kc-zolaq"><div class="zolaq"><i data-w="${Math.round((x[acar] / en) * 100)}"></i></div></td></tr>`).join('')}</tbody></table>`
+    : '<div class="bos"><b>Süzgəcə uyğun əməkdaş yoxdur</b></div>';
+  yerlesdir(qab);
+  for (const tr of $$('tr[data-id]', qab)) {
+    const ac = () => { location.hash = kartUrl(tr.dataset.id); };
+    tr.addEventListener('click', ac);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ac(); });
+  }
+  sehifelemeQur($('#k-sehifeleme'), KC.siyahi.length, KC, () => {
+    kecidlerCedvel();
+    qab.closest('.kart').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [25, 50, 100, 200]);
 }
 
 // ---------------------------------------------------------------- yan pəncərə: seçilmiş əməkdaşın günləri
