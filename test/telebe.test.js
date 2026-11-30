@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { bazaAc } from '../src/db.js';
 import { linkYarat } from '../src/emekdasIdare.js';
 import { qrafikYaz } from '../src/qrafik.js';
-import { telebedir, telebeleriSil, telebeleriTap } from '../src/telebe.js';
+import { gizlenmelidir, telebedir, telebeleriSil, telebeleriTap, vezifeTaninir } from '../src/telebe.js';
 
 test('qayda: vəzifədə rəqəm / tələbə sözü, şöbədə qrup kodu', () => {
   for (const v of ['STUDENT', 'Student', 'Telebe', 'MAGISTR', 'M225A4']) assert.equal(telebedir('ITT', v), true, v);
@@ -44,6 +44,37 @@ test('qayda: vəzifə yerinə ixtisas, MBA və tələbə statusu; real vəzifə 
     ['AKKREDITASIYA-VE-MONITORINQ', 'Keyfiyyetin Teminati Sobesi'], ['BINA-NEZARETCISI', 'Teserrufat'],
     ['XADIME', 'Teserrufat'], ['QIDA-TEHLILI-UZRE-TEXNIK', ''], ['MUHAFIZE', 'Muhafize'],
   ]) assert.equal(telebedir(sobe, vezife), false, `${vezife} | ${sobe}`);
+});
+
+test('qayda: yiyəlik şəkilçisi və geniş ixtisas siyahısı (kamera ilə eyni)', () => {
+  assert.equal(telebedir('Muelliminki', 'REKTORUNKI'), true, 'REKTORUNKI');
+  assert.equal(telebedir('Senaye iqtisadiyyati', 'SENAYENIN-TESKILI-VE-IDARE-OLUNMASI'), true, 'SENAYENIN-TESKILI-VE-IDARE-OLUNMASI');
+  assert.equal(telebedir('Ali', 'Kibertəhlükəsizlik'), true, 'Kibertəhlükəsizlik');
+  assert.equal(telebedir('Ali', 'LOGISTIKA'), true, 'LOGISTIKA');
+  assert.equal(telebedir('', 'PROCESS-AUTOMATION-ENGINEERING'), true, 'PROCESS-AUTOMATION-ENGINEERING');
+  assert.equal(telebedir('Ali', 'SISTEMLER-MUHENDISLIYI'), true, 'SISTEMLER-MUHENDISLIYI');
+  assert.equal(telebedir('Rehberlik', 'REKTOR'), false, 'REKTOR | Rehberlik');
+  assert.equal(telebedir('', 'REKTORUN-REFERENTI'), false, 'REKTORUN-REFERENTI | ');
+  assert.equal(telebedir('', 'MALIYYE-SOBESININ-MUDIRI'), false, 'MALIYYE-SOBESININ-MUDIRI | ');
+  assert.equal(telebedir('', 'MARKETINQ-VE-SATLS-MUTEXESSISI'), false, 'MARKETINQ-VE-SATLS-MUTEXESSISI | ');
+  assert.equal(telebedir('Logistika sobesi', 'LOGISTIKA'), false, 'LOGISTIKA | Logistika sobesi');
+  assert.equal(telebedir('Teserrufat hissesi', 'AXSAM-NEZARETCISI'), false, 'AXSAM-NEZARETCISI | Teserrufat hissesi');
+  assert.equal(telebedir('Ambar', 'AMBARDAR'), false, 'AMBARDAR | Ambar');
+});
+
+test('tanınan vəzifələr: əməkdaş görünür, ixtisas və naməlum yazılış HR-in yoxlamasını gözləyir', () => {
+  for (const [v, s] of [['MUELLLIM', ''], ['TEN-DOS', ''], ['POFESSOR', ''], ['ASSITENT', ''], ['BAS-ELMI-ISCI', ''], ['TEDRIS-USTASI', ''],
+    ['XADIME', ''], ['PROQRAMÇI', 'İKT ŞÖBƏSİ'], ['KOORDİNATOR', ''], ['AXSAM-NEZARETCISI', ''], ['MUHENDIS-MEXANIK', ''], ['BAS-MUHENDISI', ''],
+    ['APARICI-MUHENDIS', ''], ['ELEKTRIK', ''], ['IT', 'It'], ['HELP-DESK', ''], ['AKKREDITASIYA-VE-MONITORINQ', 'Keyfiyyetin Teminati Sobesi'],
+    ['QIDA-TEHLILI-UZRE-TEXNIK', ''], ['MÜHAFIZE', ''], ['DOKTORANTMUELLIM', ''], ['', ''], [null, null]]) {
+    assert.equal(vezifeTaninir(s, v), true, `${v} | ${s}`);
+    assert.equal(gizlenmelidir(s, v), false, `${v} | ${s}`);
+  }
+  for (const v of ['Neqliyyatda servis', 'Verilənlərin təhlili', 'Cihaz mühəndisi', 'NEQLIYYAT-MUHENDISI', 'ITT', 'IT', 'Data analitika',
+    'Elektrik ve elektronika', 'Masinqayirma ve metallurgiya', 'Computer Science', 'Ümumi idarəetmə', 'Mühəndis fizikası', 'Ətraf mühitin mühafizəsi',
+    'Radiotexnika mütəxəssisliyi']) {
+    assert.equal(gizlenmelidir('Fazil', v), true, v);
+  }
 });
 
 test('təmizləmə: qrafiki, kadr qeydi və şəkil linki olan tələbə də silinir', () => {

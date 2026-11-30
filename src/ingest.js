@@ -4,7 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { formalar } from './axtaris.js';
 import { emeliyyat, indiYaz } from './db.js';
-import { telebedir } from './telebe.js';
+import { gizlenmelidir, idHash, telebeleriAyirIci, telebedir } from './telebe.js';
 
 const TARIX = /^\d{4}-\d{2}-\d{2}$/;
 const SAAT = /^\d{2}:\d{2}:\d{2}$/;
@@ -92,6 +92,10 @@ export function ingestRouter(db, k, log = console) {
     (id, tarix, saat, kamera, istiqamet, kateqoriya, emekdas_id, oxsarliq, adam_no, sekil, alindi)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
+  // köhnə versiyalı kamera tələbənin keçidini də "emekdas" göndərir — kimin əməkdaş olduğunu server özü yoxlayır
+  const telebeQeydi = db.prepare('SELECT telebe FROM emekdaslar WHERE id = ?');
+  const telebeHesi = db.prepare('SELECT el FROM telebe_idler WHERE hash = ?');
+
   r.post('/hadiseler', (req, res) => {
     const siyahi = req.body?.hadiseler;
     if (!Array.isArray(siyahi) || siyahi.length > 500) return res.status(400).json({ xeta: 'hadiseler: 1-500 elementli siyahı' });
@@ -106,11 +110,17 @@ export function ingestRouter(db, k, log = console) {
           pozuq += 1;
           continue;
         }
-        const emekdasId = h.kateqoriya === 'emekdas' ? metn(h.emekdas_id, 300) || null : null;
-        const oxs = typeof h.oxsarliq === 'number' && Number.isFinite(h.oxsarliq) ? h.oxsarliq : null;
+        let { kateqoriya } = h;
+        let emekdasId = kateqoriya === 'emekdas' ? metn(h.emekdas_id, 300) || null : null;
+        let oxs = typeof h.oxsarliq === 'number' && Number.isFinite(h.oxsarliq) ? h.oxsarliq : null;
+        if (emekdasId) {
+          const qeyd = telebeQeydi.get(emekdasId);
+          if (qeyd?.telebe) kateqoriya = 'telebe';          // id qalır: HR "əməkdaşdır" desə, keçid də qayıtsın
+          else if (!qeyd && telebeHesi.get(idHash(emekdasId))) [kateqoriya, emekdasId, oxs] = ['telebe', null, null];
+        }
         // üz şəkli yalnız tanınmayan üçün saxlanır (HR "Hadisələr"); əməkdaş/tələbə şəkli gəlsə də yazılmır
         const taninmayan = h.kateqoriya === 'taninmayan';
-        qebul += Number(hadiseYaz.run(id, h.tarix, h.saat, metn(h.kamera, 32) || '?', h.istiqamet, h.kateqoriya,
+        qebul += Number(hadiseYaz.run(id, h.tarix, h.saat, metn(h.kamera, 32) || '?', h.istiqamet, kateqoriya,
           emekdasId, oxs, taninmayan ? metn(h.adam_no, 16) || null : null, taninmayan ? jpegOxu(h.sekil) : null,
           alindi).changes);
       }
@@ -125,7 +135,8 @@ export function ingestRouter(db, k, log = console) {
     if (!Array.isArray(siyahi)) return res.status(400).json({ xeta: 'emekdaslar siyahı olmalıdır' });
     const indi = indiYaz();
     const menbe = ipNormal(req.ip);
-    const movcud = new Map(db.prepare('SELECT id, sekil_hash, aktiv, menbe FROM emekdaslar').all().map((e) => [e.id, e]));
+    const movcud = new Map(db.prepare(`SELECT id, sekil_hash, aktiv, menbe, sobe, vezife, hr_duzelib,
+      telebe_qerar FROM emekdaslar`).all().map((e) => [e.id, e]));
     const yaz = db.prepare(`INSERT INTO emekdaslar (id, ad, soyad, ata, sobe, vezife, aktiv, gozlenen_hash, axtaris, yaradilib, yenilenib)
       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET ad = CASE WHEN emekdaslar.hr_duzelib = 1 THEN emekdaslar.ad ELSE excluded.ad END, soyad = CASE WHEN emekdaslar.hr_duzelib = 1 THEN emekdaslar.soyad ELSE excluded.soyad END,
@@ -135,27 +146,49 @@ export function ingestRouter(db, k, log = console) {
         yenilenib = excluded.yenilenib`);
     // HR-in redaktə etdiyi sahələri və sildiyi əməkdaşı kamera siyahısı geri qaytarmır (HR düzəlişi üstündür)
     const gelen = new Set();
+    const telebeGelen = new Set();       // bazada qeydi olan tələbələr: gizlidir, amma hansı serverin göndərdiyi bilinir
+    const hesYaz = db.prepare('INSERT OR IGNORE INTO telebe_idler (hash) VALUES (?)');
+    const hesSil = db.prepare('DELETE FROM telebe_idler WHERE hash = ?');
+    const adsizEt = db.prepare(`UPDATE hadiseler SET kateqoriya = 'telebe', emekdas_id = NULL, oxsarliq = NULL
+      WHERE emekdas_id = ?`);
     const sekilLazim = [];
+    const sahe = db.prepare('UPDATE emekdaslar SET sobe = ?, vezife = ? WHERE id = ?');
     let yeni = 0;
     let telebe = 0;
+    let yoxlanmali = 0;
     let deaktiv = 0;
     emeliyyat(db, () => {
       for (const e of siyahi) {
         const id = metn(e?.id, 300);
         const ad = metn(e?.ad, 100);
-        if (!id || !ad || gelen.has(id)) continue;
+        if (!id || !ad || gelen.has(id) || telebeGelen.has(id)) continue;
         const [soyad, ata, sobe, vezife] = [metn(e.soyad, 100), metn(e.ata, 100), metn(e.sobe), metn(e.vezife)];
-        // köhnə versiyalı kamera tələbəni də göndərə bilər — qəbul edilmir (siyahıda yox sayılır, varsa deaktiv olur)
-        if (telebedir(sobe, vezife)) {
+        const kohne = movcud.get(id);
+        // Köhnə versiyalı kamera tələbəni də göndərə bilər. HR-in qərarı qaydadan üstündür; HR vəzifəni düzəldibsə, qayda
+        // onun yazdığına baxır. Yeni tələbə qəbul edilmir (adı yazılmır), əvvəldən olan isə aşağıda gizlədilir.
+        const hes = kohne ? null : telebeHesi.get(idHash(id));
+        const tel = kohne?.telebe_qerar ? kohne.telebe_qerar === 'telebe'
+          : hes?.el || (kohne?.hr_duzelib ? telebedir(kohne.sobe, kohne.vezife) : telebedir(sobe, vezife));
+        if (tel) {
           telebe += 1;
+          if (kohne) {
+            telebeGelen.add(id);
+            if (!kohne.telebe_qerar && !kohne.hr_duzelib) sahe.run(sobe, vezife, id);
+          } else {
+            hesYaz.run(idHash(id));
+            adsizEt.run(id);                // siyahıdan əvvəl gələn keçidində adı (id) qalmasın
+          }
           continue;
         }
+        if (hes) hesSil.run(idHash(id));    // qayda dəyişib: indi əməkdaşdır
         gelen.add(id);
         const hash = metn(e.sekil_hash, 80);
         yaz.run(id, ad, soyad, ata, sobe, vezife, hash, formalar(ad, soyad, ata, sobe, vezife), indi, indi);
-        const kohne = movcud.get(id);
         if (!kohne) yeni += 1;
-        if (hash && (!kohne || kohne.sekil_hash !== hash)) sekilLazim.push(id);
+        // vəzifəsi tanınmayan gizli qalır (telebeleriAyirIci) — HR təsdiqləməyincə şəkli istənmir
+        const gizli = !kohne?.telebe_qerar && !kohne?.hr_duzelib && gizlenmelidir(sobe, vezife);
+        if (gizli) yoxlanmali += 1;
+        else if (hash && (!kohne || kohne.sekil_hash !== hash)) sekilLazim.push(id);
       }
       // Bu serverin siyahısı yenilənir. INGEST_IP-də artıq olmayan serverlərin köhnə siyahısı silinir: IP-si dəyişən və
       // ya çıxarılan server əməkdaşları əbədi aktiv saxlamasın.
@@ -164,21 +197,23 @@ export function ingestRouter(db, k, log = console) {
         db.prepare(`DELETE FROM emekdas_menbe WHERE menbe NOT IN (${k.ingestIp.map(() => '?').join(',')})`).run(...k.ingestIp);
       }
       const menbeYaz = db.prepare('INSERT OR IGNORE INTO emekdas_menbe (emekdas_id, menbe) VALUES (?, ?)');
-      for (const id of gelen) menbeYaz.run(id, menbe);
+      for (const id of [...gelen, ...telebeGelen]) menbeYaz.run(id, menbe);
       // Siyahıda olmayan əməkdaş başqa server onu göndərirsə aktiv qalır; heç biri göndərmirsə kamera bazasından
       // çıxıb: silinmir (keçmiş hadisələri hesabatda qalsın), deaktiv olur.
       // Paneldən əlavə olunan kadr (menbe 'el') kamera siyahısında heç vaxt olmur — ona toxunulmur.
       const basqaMenbe = db.prepare('SELECT 1 FROM emekdas_menbe WHERE emekdas_id = ? LIMIT 1');
       const deaktivEt = db.prepare('UPDATE emekdaslar SET aktiv = 0, yenilenib = ? WHERE id = ?');
       for (const [id, e] of movcud) {
-        if (!gelen.has(id) && e.aktiv && e.menbe === 'kamera' && !basqaMenbe.get(id)) {
+        if (!gelen.has(id) && e.aktiv && e.menbe === 'kamera' && (telebeGelen.has(id) || !basqaMenbe.get(id))) {
           deaktivEt.run(indi, id);
           deaktiv += 1;
         }
       }
+      telebeleriAyirIci(db);          // tələbəni başqa serverin köhnə siyahısı da aktiv saxlaya bilməz
     });
     log.info(`ingest: əməkdaş siyahısı (${menbe}) — ${gelen.size} nəfər, ${yeni} yeni, ${deaktiv} deaktiv, ${sekilLazim.length} şəkil lazım`
-      + (telebe ? `, ${telebe} tələbə qəbul edilmədi (kamera yenilənməlidir)` : ''));
+      + (telebe ? `, ${telebe} tələbə qəbul edilmədi (kamera yenilənməlidir)` : '')
+      + (yoxlanmali ? `, ${yoxlanmali} nəfərin vəzifəsi tanınmır (Əməkdaşlar → Tələbə və yoxlanmalı)` : ''));
     res.json({ yeni, yenilenen: gelen.size - yeni, deaktiv, telebe, sekil_lazim: sekilLazim });
   });
 

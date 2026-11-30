@@ -6,8 +6,9 @@ import { buGun } from './db.js';
 import {
   emekdasDeyis, emekdasElave, emekdasSil, jpegdir, linkVeziyyeti, linkYarat, sekilYaz,
 } from './emekdasIdare.js';
-import { SorguXetasi } from './hesabat.js';
+import { AZ, SorguXetasi } from './hesabat.js';
 import { qrafikYaz } from './qrafik.js';
+import { kateqoriyaQerari, telebeSiyahisi } from './telebe.js';
 
 const asinxron = (f) => (req, res, next) => Promise.resolve(f(req, res, next)).catch(next);
 const ad = (db, id) => {
@@ -40,6 +41,19 @@ export function emekdasRouter(db, k, log = console) {
   r.delete('/emekdaslar/:id', (req, res) => {
     if (!emekdasSil(db, req.params.id)) return res.status(404).json({ xeta: 'Əməkdaş tapılmadı' });
     log.info(`kadr: ${req.istifadeci.ad} — sildi: ${ad(db, req.params.id)}`);
+    res.json({ ok: true });
+  });
+
+  // gizlədilənlər (tələbə və vəzifəsi tanınmayan; yoxlanmalılar əvvəldə) və HR-in qərarı ({kateqoriya: 'telebe' | 'emekdas'}) — qaydadan üstündür, geri qaytarılır
+  r.get('/telebeler', (req, res) => {
+    res.json(telebeSiyahisi(db).sort((a, b) => b.yoxla - a.yoxla || AZ.compare(a.soyad, b.soyad) || AZ.compare(a.ad, b.ad)));
+  });
+
+  r.post('/emekdaslar/:id/kateqoriya', (req, res) => {
+    const qerar = req.body?.kateqoriya;
+    if (!['telebe', 'emekdas'].includes(qerar)) throw new SorguXetasi('kateqoriya: telebe və ya emekdas');
+    if (!kateqoriyaQerari(db, req.params.id, qerar)) return res.status(404).json({ xeta: 'Əməkdaş tapılmadı' });
+    log.info(`kateqoriya: ${req.istifadeci.ad} — ${qerar === 'telebe' ? 'tələbə' : 'əməkdaş'} kimi qeyd etdi (${qerar === 'telebe' ? 'gizlədildi' : ad(db, req.params.id)})`);
     res.json({ ok: true });
   });
 

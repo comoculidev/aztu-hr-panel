@@ -90,7 +90,7 @@ export function mezuniyyetSiyahisi(db, { emekdas = '', bugun = buGun() } = {}) {
   const adam = (id) => eyni.get(id) ?? id;
   const setirler = db.prepare(`SELECT m.id, m.emekdas_id, m.nov, m.bas, m.son, m.qeyd, m.kim, m.yenilenib,
       e.ad, e.soyad, e.sobe, e.vezife, e.aktiv, (e.hr_sekil IS NOT NULL OR e.sekil IS NOT NULL) AS sekil_var
-    FROM mezuniyyetler m JOIN emekdaslar e ON e.id = m.emekdas_id`).all()
+    FROM mezuniyyetler m JOIN emekdaslar e ON e.id = m.emekdas_id WHERE e.telebe = 0`).all()
     .filter((m) => !emekdas || adam(m.emekdas_id) === adam(emekdas));
   if (!setirler.length) return [];
   const bayramlar = bayramCemi(db, '0000-01-01', '9999-12-31');

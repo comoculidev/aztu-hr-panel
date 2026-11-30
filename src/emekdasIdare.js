@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { formalar } from './axtaris.js';
 import { emeliyyat, indiYaz } from './db.js';
 import { SorguXetasi } from './hesabat.js';
+import { gizlenmelidir } from './telebe.js';
 
 /** Şəkil linkinin ömrü: 24 saat (istifadəçi ilə razılaşdırılıb) */
 export const LINK_MS = 86_400_000;
@@ -42,8 +43,11 @@ export function emekdasElave(db, govde) {
 /** Redaktə: kameradan gələn əməkdaşda da işləyir — hr_duzelib = 1 olanda sinxron bu sahələri yazmır */
 export function emekdasDeyis(db, id, govde) {
   const s = sahelerOxu(govde);
+  // HR yalnız görünən əməkdaşı redaktə edir: yazdığı vəzifə tanınmasa da, əməkdaş siyahıdan itməsin
   const r = db.prepare(`UPDATE emekdaslar SET ad = ?, soyad = ?, ata = ?, sobe = ?, vezife = ?, axtaris = ?, hr_duzelib = 1,
-    yenilenib = ? WHERE id = ? AND silinib = 0`).run(s.ad, s.soyad, s.ata, s.sobe, s.vezife, axtaris(s), indiYaz(), String(id));
+    yenilenib = ?, telebe_qerar = CASE WHEN ? THEN COALESCE(telebe_qerar, 'emekdas') ELSE telebe_qerar END
+    WHERE id = ? AND silinib = 0 AND telebe = 0`)
+    .run(s.ad, s.soyad, s.ata, s.sobe, s.vezife, axtaris(s), indiYaz(), Number(gizlenmelidir(s.sobe, s.vezife)), String(id));
   return r.changes === 1;
 }
 

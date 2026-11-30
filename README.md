@@ -124,9 +124,17 @@ npm run istifadeci -- --sondur <ad>       # girişi bağla
 Parol ən azı 10 simvoldur; 5 səhv cəhddən sonra həmin IP + ad 15 dəqiqə bloklanır.
 
 ### Əməkdaş siyahısına düşmüş tələbələr
-Kamera bazasında bəzi tələbələrin vəzifəsi `STUDENT` yazılıb və ya qrup kodu (`5226a`) şöbə yerinə düşüb. Köhnə
-versiyalı kamera onları əməkdaş kimi göndərirdi. İndi nə kamera onları göndərir, nə də server qəbul edir. Əvvəl
-yığılmış qeydləri təmizləmək üçün (əvvəlcə kamera kompüterini yeniləyin):
+Kamera bazasında bəzi tələbələrin vəzifəsi yerində status, qrup kodu və ya ixtisas yazılıb, ona görə kamera onları
+əməkdaş kimi göndərə bilər. HR serveri özünü qoruyur (`src/telebe.js`), kameranın versiyasından asılı deyil:
+- **Tələbə** (məlum yazılışlar — kamera ilə eyni qayda): yeni gələn qəbul edilmir, adı saxlanmır; əvvəldən olan gizlədilir.
+- **Vəzifəsi tanınmayan**: görünmür, "yoxlanmalı" olur və HR-in qərarını gözləyir. Yəni panel yalnız vəzifəsi tanınan
+  adamı göstərir. Yeni real vəzifə yarananda kökü `VEZIFE_KOKLERI`-nə əlavə edin (və ya HR "Əməkdaşdır" seçsin).
+- Onların keçidi də "əməkdaş" sayılmır — köhnə kamera belə göndərsə də. Gizlədilən heç bir səhifədə və sayda yoxdur.
+- **Əməkdaşlar → Tələbə və yoxlanmalı**: gizlədilənlərin siyahısı. "Əməkdaşdır" özünü və keçidlərini qaytarır; kartdakı
+  "Tələbədir" gizlədir. HR-in qərarı qaydadan və kameradan üstündür.
+- Server hər açılanda və hər əməkdaş siyahısı gələndə hamısı yenidən yoxlanır. Gizlətmə heç nə silmir, geri qaytarılır.
+
+Dəqiq tələbələrin adını və şəklini **həmişəlik** silmək istəsəniz (bu geri qaytarılmır; "yoxlanmalı" silinmir):
 ```bash
 npm run telebe-temizle              # yalnız siyahını göstərir, heç nə dəyişmir
 npm run telebe-temizle -- --sil     # adı və şəkli silinir; keçidləri adsız "tələbə" keçidi olaraq qalır

@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ilkinBayramlar } from './bayram.js';
+import { telebeleriAyir } from './telebe.js';
 
 const SXEM = `
 CREATE TABLE IF NOT EXISTS emekdaslar (
@@ -109,6 +110,9 @@ CREATE TABLE IF NOT EXISTS mezuniyyetler (
   kim TEXT NOT NULL, yaradilib TEXT NOT NULL, yenilenib TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mezuniyyet_tarix ON mezuniyyetler(bas, son);
+-- HR-da qeydi olmayan (rədd edilən və ya həmişəlik silinən) tələbələrin id heşi: id-də ad var, ona görə özü saxlanmır.
+-- Köhnə kamera onların keçidini "emekdas" kimi göndərəndə adsız yazılır. el = 1 — HR-in qərarı (qayda dəyişsə də qalır).
+CREATE TABLE IF NOT EXISTS telebe_idler (hash TEXT PRIMARY KEY, el INTEGER NOT NULL DEFAULT 0);
 `;
 
 /** Başlanğıc şablonlar (HR ilə razılaşdırılıb, 03.11.2026); saatlara nahar fasiləsi daxildir. Sonra paneldən dəyişir. */
@@ -146,8 +150,12 @@ export function bazaAc(yol) {
   sutunElave(db, 'emekdaslar', 'silinib', 'INTEGER NOT NULL DEFAULT 0');
   sutunElave(db, 'emekdaslar', 'hr_sekil', 'BLOB');   // HR-in (telefon/kompüter) şəkli — kameranınkından üstündür
   sutunElave(db, 'emekdaslar', 'hr_sekil_vaxt', 'TEXT');
+  // telebe = 1 — tələbədir və ya vəzifəsi tanınmır, heç bir səhifədə görünmür (telebe.js); telebe_qerar — HR-in qərarı, qaydadan üstündür
+  sutunElave(db, 'emekdaslar', 'telebe', 'INTEGER NOT NULL DEFAULT 0');
+  sutunElave(db, 'emekdaslar', 'telebe_qerar', 'TEXT');          // 'telebe' | 'emekdas' | NULL
   sablonlariYaz(db);
   ilkinBayramlar(db);
+  telebeleriAyir(db);      // qayda yenilənibsə, əvvəl yığılmış qeydlər və keçidlər də yenidən ayrılır
   return db;
 }
 

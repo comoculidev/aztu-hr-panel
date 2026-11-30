@@ -141,9 +141,10 @@ export function apiRouter(db, k, log = console) {
     const evvel = /^(\d{4}-\d{2}-\d{2})\|(\d{2}:\d{2}:\d{2})\|(\d+)$/.exec(str(req.query.evvel, 40));
     if (evvel) { sert.push('(h.tarix, h.saat, h.no) < (?, ?, ?)'); par.push(evvel[1], evvel[2], Number(evvel[3])); }
     const say = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
-    res.json(db.prepare(`SELECT h.no, h.tarix, h.saat, h.kamera, h.istiqamet, h.kateqoriya, h.emekdas_id, h.oxsarliq,
+    res.json(db.prepare(`SELECT h.no, h.tarix, h.saat, h.kamera, h.istiqamet, h.kateqoriya,
+        CASE WHEN h.kateqoriya = 'emekdas' THEN h.emekdas_id END AS emekdas_id, h.oxsarliq,
         h.adam_no, h.sekil IS NOT NULL AS uz_var, e.ad, e.soyad, e.sobe, e.vezife, e.sekil IS NOT NULL AS sekil_var
-      FROM hadiseler h LEFT JOIN emekdaslar e ON e.id = h.emekdas_id
+      FROM hadiseler h LEFT JOIN emekdaslar e ON e.id = h.emekdas_id AND h.kateqoriya = 'emekdas'
       WHERE ${sert.join(' AND ')} ORDER BY h.tarix DESC, h.saat DESC, h.no DESC LIMIT ?`).all(...par, say));
   });
 
@@ -233,7 +234,7 @@ export function apiRouter(db, k, log = console) {
 
   r.get('/emekdaslar/:id/sekil', (req, res) => {
     // HR-in şəkli (telefon/kompüter) varsa o, yoxsa kameranın şəkli
-    const x = db.prepare('SELECT COALESCE(hr_sekil, sekil) AS sekil FROM emekdaslar WHERE id = ?').get(req.params.id);
+    const x = db.prepare('SELECT COALESCE(hr_sekil, sekil) AS sekil FROM emekdaslar WHERE id = ? AND telebe = 0').get(req.params.id);
     if (!x?.sekil) return res.status(404).end();
     res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-cache' }).send(Buffer.from(x.sekil));
   });

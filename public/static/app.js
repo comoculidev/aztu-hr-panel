@@ -574,7 +574,8 @@ const STATUSLAR = [
 async function emekdaslarSehife() {
   sehife.innerHTML = `
     <div class="sehife-bas"><div><h1>Əməkdaşlar</h1><p id="e-alt">&nbsp;</p></div>
-      <div class="sag"><span class="yenilenib" id="yenilenib"></span><button class="dugme" type="button" id="e-kadr">Kadr siyahısı yüklə</button>
+      <div class="sag"><span class="yenilenib" id="yenilenib"></span><button class="dugme" type="button" id="e-telebe">Tələbə və yoxlanmalı</button>
+        <button class="dugme" type="button" id="e-kadr">Kadr siyahısı yüklə</button>
         <button class="dugme esasli" type="button" id="e-elave">${IKON_KADR.elave}Kadr əlavə et</button></div></div>
     <div class="filtr-setri">
       <label class="sahe">${IKON.axtar}<input type="search" id="e-q" placeholder="Ad, soyad, ata adı, şöbə, vəzifə…" value="${esc(E.q)}" aria-label="Axtarış"></label>
@@ -586,6 +587,7 @@ async function emekdaslarSehife() {
       <div id="e-sehifeleme"></div></section>`;
   $('#e-kadr').addEventListener('click', kadrPencere);
   $('#e-elave').addEventListener('click', () => kadrFormaPencere());
+  $('#e-telebe').addEventListener('click', telebelerPencere);
   const q = $('#e-q');
   // süzgəc dəyişəndə birinci səhifədən: köhnə səhifə nömrəsi yeni (qısa) siyahıda boş səhifə göstərməsin
   q.addEventListener('input', debounce(() => { E.q = q.value; E.sehife = 0; emekdaslarYukle(); }));
@@ -595,6 +597,7 @@ async function emekdaslarSehife() {
     $('#e-sobe').innerHTML = secimler(f.sobeler, E.sobe, 'Bütün şöbələr');
     $('#e-vezife').innerHTML = secimler(f.vezifeler, E.vezife, 'Bütün vəzifələr');
   }).catch(() => {});
+  telebeSayiYaz();
   await emekdaslarYukle();
   if (!matchMedia('(max-width: 900px)').matches) q.focus();
 }
@@ -712,6 +715,7 @@ async function emekdasSehife(id) {
           ${e.silinib ? '' : `<div class="profil-dugmeler">
             <button class="dugme" type="button" id="k-redakte">${IKON_KADR.redakte}Redaktə et</button>
             <button class="dugme" type="button" id="k-sekil">${IKON_KADR.qr}Şəkil linki</button>
+            <button class="dugme" type="button" id="k-telebe">Tələbədir</button>
             <button class="dugme tehlukeli-x" type="button" id="k-sil">${IKON_KADR.sil}Sil</button></div>`}</div>
       </div>
       <div class="bugun-setri">
@@ -781,6 +785,7 @@ async function emekdasSehife(id) {
   $('#k-redakte')?.addEventListener('click', () => kadrFormaPencere(e));
   $('#k-sekil')?.addEventListener('click', () => sekilLinkPencere(e.id, tamAd(e)));
   $('#k-sil')?.addEventListener('click', () => kadrSilPencere(e));
+  $('#k-telebe')?.addEventListener('click', () => telebedirPencere(e));
   $('#k-mez')?.addEventListener('click', () => mezuniyyetPencere({ emekdas: e, sonra: () => emekdasSehife(id) }));
   mezuniyyetBlokuYukle(e);
   qrafikBlokuYukle(id);
@@ -1615,6 +1620,61 @@ async function sekilLinkPencere(id, adSoyad, { yeni = false } = {}) {
     }
   });
   $('#sl-hazir', d).addEventListener('click', kartaKec);
+}
+
+const kateqoriyaYaz = (id, kateqoriya) => postJson(`/api/emekdaslar/${encodeURIComponent(id)}/kateqoriya`, { kateqoriya });
+
+/** Kartdakı "Tələbədir": adam və keçidləri əməkdaş səhifələrindən gizlədilir (silinmir) */
+function telebedirPencere(e) {
+  const d = pencere(`${pencereBas('Tələbədir')}
+    <p><b>${esc(tamAd(e))}</b> tələbədir, əməkdaş deyil?</p>
+    <div class="alt-metn">Adı, keçidləri və hesabatı əməkdaş səhifələrindən gizlədiləcək, kamera onu geri qaytarmayacaq. Heç nə silinmir:
+      səhv olsa, Əməkdaşlar → "Tələbə və yoxlanmalı" siyahısından qaytarın.</div>
+    <div class="xeta-yer"></div>
+    <div class="dugmeler"><button class="dugme" type="button" data-bagla>Ləğv et</button>
+      <button class="dugme esasli" type="button" id="tl-he">Bəli, tələbədir</button></div>`);
+  $('#tl-he', d).addEventListener('click', (ev) => gozleIsle(ev.currentTarget, async () => {
+    await kateqoriyaYaz(e.id, 'telebe');
+    d.close();
+    location.hash = '#/emekdaslar';
+  }));
+}
+
+/** Düymədə HR-in qərarını gözləyənlərin sayı görünsün ki, əməkdaş siyahıdan kənarda unudulmasın */
+async function telebeSayiYaz() {
+  try {
+    const n = (await api('/api/telebeler')).filter((e) => e.yoxla).length;
+    const b = $('#e-telebe');
+    if (b) b.innerHTML = `Tələbə və yoxlanmalı${n ? ` <span class="nisan warn yox">${reqem(n)}</span>` : ''}`;
+  } catch { /* say göstərilmir, siyahı düymə ilə açılır */ }
+}
+
+/** Gizlədilənlər: HR yoxlanmalıları həll edir, səhv düşəni "Əməkdaşdır" ilə qaytarır */
+async function telebelerPencere() {
+  const d = pencere(`${pencereBas('Tələbə və yoxlanmalı')}
+    <div class="alt-metn">Kameradan əməkdaş kimi gəlmiş, amma tələbə olan və ya vəzifəsi tanınmayan qeydlər. Onlar və keçidləri heç bir
+      əməkdaş səhifəsində görünmür. Əməkdaşdırsa, "Əməkdaşdır" seçin: özü və keçidləri qayıdacaq, qərar yadda qalacaq.</div>
+    <div class="xeta-yer"></div><div id="tl-siyahi"><div class="yuklenir">Yüklənir…</div></div>`, { genis: true });
+  const yukle = async () => {
+    const s = await api('/api/telebeler');
+    const qab = $('#tl-siyahi', d);
+    if (!qab) return;
+    const gozleyen = s.filter((e) => e.yoxla).length;
+    qab.innerHTML = s.length ? `<p><b>${reqem(s.length)}</b> qeyd${gozleyen ? `, <b>${reqem(gozleyen)}</b> nəfər qərarınızı gözləyir` : ''}</p><div class="cedvel-qab"><table><thead><tr><th>Ad</th><th>Vəzifə yerində</th><th>Şöbə yerində</th><th></th></tr></thead>
+      <tbody>${s.map((e, i) => `<tr><td><b>${esc(tamAd(e))}</b>${e.yoxla ? ' <span class="nisan warn yox">yoxlanmalı</span>' : e.qerar ? '<span class="alt">HR-in qərarı</span>' : ''}</td><td>${esc(e.vezife)}</td><td>${esc(e.sobe)}</td>
+        <td class="r"><span class="mez-duymeler">${e.yoxla ? `<button class="dugme" type="button" data-qerar="telebe" data-sira="${i}">Tələbədir</button>` : ''}
+          <button class="dugme" type="button" data-qerar="emekdas" data-sira="${i}">Əməkdaşdır</button></span></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="bos"><b>Tələbə və yoxlanmalı qeyd yoxdur</b></div>';
+    for (const b of $$('[data-qerar]', qab)) {
+      b.addEventListener('click', () => gozleIsle(b, async () => {
+        await kateqoriyaYaz(s[Number(b.dataset.sira)].id, b.dataset.qerar);
+        await yukle();
+        // arxadakı siyahı və say dərhal yenilənsin (pəncərənin "close" hadisəsi arxa planda gecikə bilir)
+        if (location.hash === '#/emekdaslar') { telebeSayiYaz(); emekdaslarYukle(); }
+      }));
+    }
+  };
+  yukle().catch((e) => { const q = $('#tl-siyahi', d); if (q) q.innerHTML = xetaHtml(e); });
 }
 
 function kadrSilPencere(e) {

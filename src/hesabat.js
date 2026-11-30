@@ -31,11 +31,12 @@ export function araliq(q) {
 
 /** Əməkdaşları süzür: q (ad, soyad, ata adı, şöbə, vəzifə — diakritiksiz), şöbə, vəzifə, id */
 export function emekdasSec(db, { q = '', sobe = '', vezife = '', emekdas = '', hamisi = false, araliq: dovr = null } = {}) {
-  const sert = [];
+  const sert = ['telebe = 0'];        // tələbə heç bir süzgəclə (id ilə də, hamısı ilə də) çıxmır
   const par = [];
   // hesabat dövrü verilibsə: silinmiş/deaktiv əməkdaş həmin dövrdə keçidi varsa hesabatda qalır (keçmiş itməsin)
   if (!hamisi && !emekdas && dovr) {
-    sert.push('(aktiv = 1 OR EXISTS (SELECT 1 FROM hadiseler h WHERE h.emekdas_id = emekdaslar.id AND h.tarix BETWEEN ? AND ?))');
+    sert.push(`(aktiv = 1 OR EXISTS (SELECT 1 FROM hadiseler h WHERE h.emekdas_id = emekdaslar.id
+      AND h.kateqoriya = 'emekdas' AND h.tarix BETWEEN ? AND ?))`);
     par.push(dovr.bas, dovr.son);
   } else if (!hamisi && !emekdas) sert.push('aktiv = 1');
   if (emekdas) { sert.push('id = ?'); par.push(emekdas); }
