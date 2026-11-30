@@ -112,7 +112,7 @@ export function gunler(bas, son) {
   return netice;
 }
 
-/** Bazar ertəsi – cümə. Bayram günləri v1-də nəzərə alınmır. */
+/** Bazar ertəsi – cümə. Bayramlarla birlikdə yoxlama: bayram.js isGunuSayilir. */
 export const isGunudur = (tarix) => {
   const g = new Date(`${tarix}T00:00:00Z`).getUTCDay();
   return g >= 1 && g <= 5;

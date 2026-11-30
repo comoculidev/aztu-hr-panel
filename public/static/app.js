@@ -1,5 +1,5 @@
-// AzTU HR paneli — brauzer tərəfi (çərçivəsiz). Kadr əlavə/redaktə/silmə və QR şəkil linki: bölmə 6.
-// Səhifələr: #/umumi, #/emekdaslar, #/emekdas/<id>, #/hesabat, #/kecidler, #/qrafikler.
+// AzTU HR paneli — brauzer tərəfi (çərçivəsiz). Kadr əlavə/redaktə/silmə və QR şəkil linki: bölmə 6, şöbələr və tabel: bölmə 7, məzuniyyət: 8.
+// Səhifələr: #/umumi, #/emekdaslar, #/emekdas/<id>, #/hesabat, #/kecidler, #/qrafikler, #/sobeler, #/sobe/<id>, #/mezuniyyetler.
 // Təhlükəsizlik: serverdən gələn hər mətn esc() ilə və ya textContent ilə yazılır. CSP daxili style atributunu
 // qadağan edir — mövqe/en dəyərləri data-x / data-w atributlarından JS ilə (el.style) qoyulur.
 
@@ -24,12 +24,12 @@ async function api(yol, opt = {}) {
   return j;
 }
 
-async function excelEndir(parametrler, dugme) {
+async function excelEndir(parametrler, dugme, yol = '/api/hesabat/excel') {
   const kohne = dugme.innerHTML;
   dugme.disabled = true;
   dugme.textContent = 'Hazırlanır…';
   try {
-    const c = await fetch(`/api/hesabat/excel?${parametrler}`, { headers: { 'X-Aztu': '1' } });
+    const c = await fetch(`${yol}?${parametrler}`, { headers: { 'X-Aztu': '1' } });
     if (c.status === 401) { location.replace('/giris'); return; }
     if (!c.ok) throw new Error((await c.json().catch(() => ({}))).xeta || 'Excel hazırlanmadı');
     const ad = /filename="([^"]+)"/.exec(c.headers.get('content-disposition') || '')?.[1] || 'davamiyyet.xlsx';
@@ -59,7 +59,7 @@ const HEFTE_QISA = ['B.', 'B.e.', 'Ç.a.', 'Ç.', 'C.a.', 'C.', 'Ş.'];
 const tarixYaz = (t) => (t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : '—');
 const tarixUzun = (t) => `${Number(t.slice(8, 10))} ${AYLAR[Number(t.slice(5, 7)) - 1]} ${t.slice(0, 4)}`;
 const hefteQisa = (t) => HEFTE_QISA[tarixObj(t).getUTCDay()];
-const isGunu = (t) => ![0, 6].includes(tarixObj(t).getUTCDay());
+const isGunu = (t) => ![0, 6].includes(tarixObj(t).getUTCDay()) && !MEN?.bayramlar?.includes(t);
 const saatQisa = (s) => (s ? s.slice(0, 5) : '—');
 const sn = (s) => { const [h, m, x = 0] = String(s).split(':').map(Number); return h * 3600 + m * 60 + x; };
 const reqem = (n) => Number(n || 0).toLocaleString('az-AZ');
@@ -489,7 +489,7 @@ function heroYaz(u) {
     <div class="olcu"><div class="olcu-bas"><span>Bu gün gəlib: <b>${reqem(b.gelen)}</b> / ${reqem(u.aktivEmekdas)}</span><b>${faiz}%</b></div>
       <div class="zolaq" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${faiz}" aria-label="Bu günkü davamiyyət"><i data-w="${Math.min(100, faiz)}"></i></div></div>
     <div class="mini-setir"><span><b>${reqem(b.geciken)}</b>gecikib</span>
-      ${b.isGunu ? `<span><b>${reqem(b.siyahi.gelmeyen.length)}</b>hələ gəlməyib</span>` : '<span>bu gün iş günü deyil</span>'}</div>`;
+      ${b.isGunu ? `<span><b>${reqem(b.siyahi.gelmeyen.length)}</b>hələ gəlməyib</span><span><b>${reqem(b.siyahi.mezuniyyet.length)}</b>məzuniyyət / ezamiyyət</span>` : '<span>bu gün iş günü deyil</span>'}</div>`;
   yerlesdir(qab);
 }
 
@@ -501,12 +501,13 @@ function diqqetYaz(b) {
       Gecikən və gəlməyənlər "Bu gün" seçiləndə görünür.</div>`;
     return;
   }
-  const tablar = [['geciken', 'Gecikənlər'], ...(b.isGunu ? [['gelmeyen', 'Gəlməyənlər']] : []), ['binada', 'Binada']];
+  const tablar = [['geciken', 'Gecikənlər'], ...(b.isGunu ? [['gelmeyen', 'Gəlməyənlər'], ['mezuniyyet', 'Məzuniyyət']] : []), ['binada', 'Binada']];
   if (!tablar.some(([t]) => t === U.tab)) U.tab = 'geciken';
   const siyahi = b.siyahi[U.tab];
   const deyer = (e) => {
     if (U.tab === 'geciken') return `<span class="nisan warn yox">+${muddetSoz(e.gecikmeSan)}</span><small>${saatQisa(e.gelis)}</small>`;
     if (U.tab === 'binada') return `${saatQisa(e.gelis)}-dan<small>${e.olmamaSan ? `kənarda ${muddetSoz(e.olmamaSan)}` : 'çıxmayıb'}</small>`;
+    if (U.tab === 'mezuniyyet') return `${mezNisan(e.mezuniyyet)}${e.gelib ? '<small>bu gün gəlib</small>' : ''}`;
     return '<span class="nisan bad yox">gəlməyib</span>';
   };
   qab.innerHTML = `<div class="kart-bas"><h2>Bu gün diqqət</h2><span class="alt-metn">${tarixUzun(MEN.bugun)}</span></div>
@@ -515,7 +516,7 @@ function diqqetYaz(b) {
     ${siyahi.length ? `<ul class="siyahi">${siyahi.map((e) => `<li><a href="${kartUrl(e.id)}">${avatar(e, 'avatar kicik')}
       <span class="ad"><b>${esc(tamAd(e))}</b><small>${esc([e.vezife, e.sobe].filter(Boolean).join(' · '))}</small></span>
       <span class="deyer">${deyer(e)}</span></a></li>`).join('')}</ul>`
-    : `<div class="bos">${{ geciken: 'Bu gün gecikən yoxdur.', gelmeyen: 'Hamı gəlib.', binada: 'Hazırda binada əməkdaş yoxdur.' }[U.tab]}</div>`}`;
+    : `<div class="bos">${{ geciken: 'Bu gün gecikən yoxdur.', gelmeyen: 'Hamı gəlib.', mezuniyyet: 'Bu gün məzuniyyətdə və ezamiyyətdə olan yoxdur.', binada: 'Hazırda binada əməkdaş yoxdur.' }[U.tab]}</div>`}`;
   for (const d of $$('[data-tab]', qab)) d.addEventListener('click', () => { U.tab = d.dataset.tab; diqqetYaz(b); });
 }
 
@@ -565,7 +566,8 @@ const STATUSLAR = [
   ['hamisi', 'Hamısı', () => true],
   ['binada', 'Binadadır', (e) => e.bugun?.binadadir],
   ['cixib', 'Çıxıb', (e) => e.bugun && !e.bugun.binadadir],
-  ['gelmeyib', 'Gəlməyib', (e) => !e.bugun && isGunu(MEN.bugun)],
+  ['gelmeyib', 'Gəlməyib', (e) => !e.bugun && !e.mezuniyyet && isGunu(MEN.bugun)],
+  ['mezuniyyet', 'Məzuniyyət / ezamiyyət', (e) => e.mezuniyyet],
   ['gecikib', 'Gecikib', (e) => e.bugun?.gecikmeSan > 0],
 ];
 
@@ -616,6 +618,7 @@ async function emekdaslarYukle() {
 
 function buGunHucre(e) {
   const b = e.bugun;
+  if (e.mezuniyyet) return `${mezNisan(e.mezuniyyet)}${b ? ` <span class="alt-metn">gəlib: ${saatQisa(b.gelis)}</span>` : ''}`;
   if (!b) return isGunu(MEN.bugun) ? '<span class="nisan bad">Gəlməyib</span>' : '<span class="alt-metn">istirahət günü</span>';
   const gec = b.gecikmeSan > 0 ? ` <span class="nisan warn yox">+${muddetSoz(b.gecikmeSan)}</span>` : '';
   if (b.binadadir) return `<span class="nisan ok">Binadadır</span> <span class="alt-metn">${saatQisa(b.gelis)}-dan</span>${gec}`;
@@ -625,7 +628,7 @@ function buGunHucre(e) {
 function emekdaslarCiz() {
   const sayi = Object.fromEntries(STATUSLAR.map(([k, , f]) => [k, E.siyahi.filter(f).length]));
   $('#e-status').innerHTML = `<div class="seq" role="group" aria-label="Bu günkü vəziyyət">${STATUSLAR
-    .filter(([k]) => k !== 'gelmeyib' || isGunu(MEN.bugun))
+    .filter(([k]) => !['gelmeyib', 'mezuniyyet'].includes(k) || isGunu(MEN.bugun))
     .map(([k, ad]) => `<button type="button" data-st="${k}" class="${E.status === k ? 'aktiv' : ''}" aria-pressed="${E.status === k}">${ad}<span class="n">${sayi[k]}</span></button>`).join('')}</div>`;
   for (const d of $$('[data-st]')) d.addEventListener('click', () => { E.status = d.dataset.st; E.sehife = 0; emekdaslarCiz(); });
   const f = STATUSLAR.find(([k]) => k === E.status)[2];
@@ -662,10 +665,11 @@ function gunCedveli(setirler, { xett = true } = {}) {
     <tbody>${setirler.map((s) => {
     const tarix = `<td class="t"><b>${tarixYaz(s.tarix)}</b> <span class="alt">${hefteQisa(s.tarix)}${s.qrafik ? ` · ${esc(qrafikMetni(s.qrafik))}` : ''}</span></td>`;
     if (s.veziyyet === 'gelmeyib') return `<tr>${tarix}<td colspan="${xett ? 6 : 5}"><span class="nisan bad">Gəlməyib</span></td></tr>`;
+    if (s.veziyyet === 'mezuniyyet') return `<tr>${tarix}<td colspan="${xett ? 6 : 5}">${mezNisan(s.mezuniyyet)}</td></tr>`;
     if (s.veziyyet === 'istirahet') return `<tr>${tarix}<td colspan="${xett ? 6 : 5}"><span class="nisan boz">İstirahət günü</span></td></tr>`;
     const gec = s.gecikmeSan > 0 ? `<div><span class="nisan warn yox">+${muddetSoz(s.gecikmeSan)}</span></div>` : '';
     const cix = s.cixis ? saatQisa(s.cixis) : s.binadadir ? '<span class="nisan ok">binada</span>' : '<span class="alt-metn">—</span>';
-    const qeyd = [...s.qeydler, s.erkenCixisSan > 0 && s.cixis ? `${muddetSoz(s.erkenCixisSan)} erkən çıxıb` : ''].filter(Boolean);
+    const qeyd = [s.mezuniyyet ? `${s.mezuniyyet.ad} günü gəlib` : '', ...s.qeydler, s.erkenCixisSan > 0 && s.cixis ? `${muddetSoz(s.erkenCixisSan)} erkən çıxıb` : ''].filter(Boolean);
     return `<tr>${tarix}<td class="r">${saatQisa(s.gelis)}${gec}</td><td class="r">${cix}</td>
       ${xett ? `<td>${gunXetti(s, { kicik: true, indi: s.tarix === MEN.bugun ? indiSaat() : null })}</td>` : ''}
       <td class="r"><b>${muddetSoz(s.isdeSan)}</b></td><td>${kenarHucre(s)}</td>
@@ -675,7 +679,8 @@ function gunCedveli(setirler, { xett = true } = {}) {
 
 function xulaseSetri(x) {
   return `<div class="gosterici-setri">
-    ${[['Gəldiyi gün', reqem(x.gelenGun)], ['Gəlmədiyi iş günü', reqem(x.gelmeyenGun)], ['Cəmi işdə', muddetSoz(x.isdeSan)],
+    ${[['Gəldiyi gün', reqem(x.gelenGun)], ['Gəlmədiyi iş günü', reqem(x.gelmeyenGun)],
+    ['Məzuniyyət', `${reqem(x.mezuniyyetGun)} iş günü`], ['Ezamiyyət', `${reqem(x.ezamiyyetGun)} iş günü`], ['Cəmi işdə', muddetSoz(x.isdeSan)],
     ['Cəmi kənarda', muddetSoz(x.olmamaSan)], ['Gecikmə', x.gecikmeSayi ? `${x.gecikmeSayi} dəfə` : 'yoxdur'], ['Orta gəliş', x.ortaGelis ?? '—']]
     .map(([a, d]) => `<div class="gosterici"><div class="etiket">${a}</div><div class="reqem">${d}</div></div>`).join('')}</div>`;
 }
@@ -693,7 +698,7 @@ async function emekdasSehife(id) {
   const indi = indiSaat();
   const status = b.binadadir ? '<span class="nisan ok">Hazırda binadadır</span>'
     : b.gelis ? `<span class="nisan boz">Çıxıb ${saatQisa(b.cixis || b.sonGorunme)}</span>`
-      : b.veziyyet === 'istirahet' ? '<span class="nisan boz">İstirahət günü</span>' : '<span class="nisan bad">Bu gün gəlməyib</span>';
+      : b.mezuniyyet ? '' : b.veziyyet === 'istirahet' ? '<span class="nisan boz">İstirahət günü</span>' : '<span class="nisan bad">Bu gün gəlməyib</span>';
   sehife.innerHTML = `
     <a class="geri" href="#/emekdaslar">${IKON.geri}Əməkdaşlar</a>
     <section class="kart">
@@ -701,7 +706,7 @@ async function emekdasSehife(id) {
         ${e.sekil_var ? `<img class="foto" src="${sekilUrl(e.id)}" alt="${esc(tamAd(e))}">` : `<div class="foto" aria-hidden="true">${esc(basHerf(e))}</div>`}
         <div><h2>${esc(tamAd(e))}</h2>
           <div class="vezife">${esc([e.vezife, e.sobe].filter(Boolean).join(' · '))}${e.ata ? ` · ata adı: ${esc(e.ata)}` : ''}</div>
-          <div class="nisanlar">${status}${b.gecikmeSan > 0 ? `<span class="nisan warn">${muddetSoz(b.gecikmeSan)} gecikib</span>` : ''}
+          <div class="nisanlar">${status}${b.mezuniyyet ? mezNisan(b.mezuniyyet) : ''}${b.gecikmeSan > 0 ? `<span class="nisan warn">${muddetSoz(b.gecikmeSan)} gecikib</span>` : ''}
             ${e.aktiv ? '' : `<span class="nisan boz">${e.silinib ? 'silinib' : 'kamera bazasında deyil'}</span>`}
             ${e.menbe === 'el' ? '<span class="nisan info yox">Paneldən əlavə olunub</span>' : e.hr_duzelib ? '<span class="nisan info yox">HR düzəlişi</span>' : ''}</div>
           ${e.silinib ? '' : `<div class="profil-dugmeler">
@@ -740,6 +745,11 @@ async function emekdasSehife(id) {
     </section>
     <br>
     <section class="kart">
+      <div class="kart-bas"><h2>Məzuniyyət və ezamiyyət</h2>${e.aktiv ? `<button class="dugme" type="button" id="k-mez">${IKON_KADR.elave}Məzuniyyət yarat</button>` : ''}</div>
+      <div class="cedvel-qab" id="m-blok"><div class="yuklenir">Yüklənir…</div></div>
+    </section>
+    <br>
+    <section class="kart">
       <div class="kart-bas"><h2>Bu günün keçidləri</h2><span class="alt-metn">${b.hadiseler.length} keçid</span></div>
       ${b.hadiseler.length ? `<ul class="kecidler">${b.hadiseler.map((h) => `<li><span class="saat">${esc(h.saat)}</span>${yon(h.istiqamet)}<span class="cip">${esc(h.kamera)}</span></li>`).join('')}</ul>`
     : '<div class="bos">Bu gün keçid yoxdur.</div>'}
@@ -771,6 +781,8 @@ async function emekdasSehife(id) {
   $('#k-redakte')?.addEventListener('click', () => kadrFormaPencere(e));
   $('#k-sekil')?.addEventListener('click', () => sekilLinkPencere(e.id, tamAd(e)));
   $('#k-sil')?.addEventListener('click', () => kadrSilPencere(e));
+  $('#k-mez')?.addEventListener('click', () => mezuniyyetPencere({ emekdas: e, sonra: () => emekdasSehife(id) }));
+  mezuniyyetBlokuYukle(e);
   qrafikBlokuYukle(id);
   muddetQur($('#t-muddet'), T.m, ['son7', 'buay', 'kecenay', 'araliq'], yukle);
   $('#t-excel').addEventListener('click', (ev) => excelEndir(new URLSearchParams({ bas: T.m.bas, son: T.m.son, emekdas: id }), ev.currentTarget));
@@ -849,6 +861,7 @@ async function hesabatYukle() {
       ['Əməkdaş', reqem(n)],
       ['Orta davamiyyət', faizler.length ? `${Math.round(faizler.reduce((a, b) => a + b, 0) / faizler.length)}%` : '—'],
       ['Gəlmədiyi iş günü (cəmi)', reqem(cem('gelmeyenGun'))],
+      ['Məzuniyyət / ezamiyyət (iş günü)', `${reqem(cem('mezuniyyetGun'))} / ${reqem(cem('ezamiyyetGun'))}`],
       ['Gecikmə (cəmi)', `${reqem(cem('gecikmeSayi'))} dəfə`],
       ['Kənarda olma (cəmi)', muddetSoz(cem('olmamaSan'))],
       ['Keçid (cəmi)', `${reqem(cem('kecidSay'))}<span class="alt-metn"> · giriş ${reqem(cem('girisSay'))}, çıxış ${reqem(cem('cixisSay'))}</span>`],
@@ -936,7 +949,8 @@ function hesabatCedvel() {
       <td class="metn">${esc(x.sobe)}<span class="alt">${esc(x.vezife)}</span></td>
       <td class="r">${d === null ? '—' : `<div class="olcu"><div class="olcu-bas"><span>${x.gelenGun} gün</span><b>${d}%</b></div>
         <div class="zolaq"><i data-w="${d}"></i></div>
-        ${x.gelmeyenGun ? `<span class="nisan bad yox">${x.gelmeyenGun} gün gəlməyib</span>` : ''}</div>`}</td>
+        ${x.gelmeyenGun ? `<span class="nisan bad yox">${x.gelmeyenGun} gün gəlməyib</span>` : ''}</div>`}
+        ${x.mezuniyyetGun || x.ezamiyyetGun ? `<div class="alt">${[x.mezuniyyetGun && `məzuniyyət ${x.mezuniyyetGun}`, x.ezamiyyetGun && `ezamiyyət ${x.ezamiyyetGun}`].filter(Boolean).join(' · ')} gün</div>` : ''}</td>
       <td class="r"><b>${muddetSoz(x.isdeSan)}</b></td>
       <td class="r">${muddetSoz(x.olmamaSan)}</td>
       <td class="r">${x.gecikmeSayi ? `${x.gecikmeSayi} dəfə<div class="alt">${muddetSoz(x.gecikmeSan)}</div>` : '<span class="alt-metn">—</span>'}</td>
@@ -1495,11 +1509,13 @@ function sekilKicilt(fayl, maks = 1024) {
 
 /** Əlavə (e yoxdur) və ya redaktə pəncərəsi */
 async function kadrFormaPencere(e = null) {
-  const sablonlar = e ? [] : await api('/api/qrafik/sablonlar').catch(() => []);
+  const [sablonlar, bolmeler] = await Promise.all([e ? [] : api('/api/qrafik/sablonlar').catch(() => []),
+    api('/api/sobeler').then((s) => [...new Set(s.qruplar.flatMap((g) => g.sobeler.map((x) => x.ad)))]).catch(() => [])]);
   const d = pencere(`${pencereBas(e ? 'Kadrı redaktə et' : 'Kadr əlavə et')}
     <form class="forma kadr-forma" id="kf-forma" novalidate>
       ${KADR_SAHELERI.map(([k, ad, mecburi, maks]) => `<label${k === 'sobe' || k === 'vezife' ? ' class="genis"' : ''}><span>${ad}${mecburi ? ' <span class="mecburi">*</span>' : ''}</span>
-        <input type="text" id="kf-${k}" maxlength="${maks}" value="${esc(e?.[k] ?? '')}"${mecburi ? ' required' : ''} autocomplete="off"></label>`).join('')}
+        <input type="text" id="kf-${k}" maxlength="${maks}" value="${esc(e?.[k] ?? '')}"${mecburi ? ' required' : ''}${k === 'sobe' ? ' list="kf-sobeler"' : ''} autocomplete="off"></label>`).join('')}
+      <datalist id="kf-sobeler">${bolmeler.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>
       ${e ? '' : `<label class="genis">İş qrafiki<select id="kf-sablon">${sablonlar.map((s) => `<option value="${s.id}"${s.acar === 'tam_1' ? ' selected' : ''}>${esc(s.ad)} (${esc(qrafikMetni(s))})</option>`).join('')}
         <option value="">Standart (${esc(MEN.isBaslama)}–${esc(MEN.isBitme)})</option></select></label>`}
     </form>
@@ -1615,6 +1631,406 @@ function kadrSilPencere(e) {
   }));
 }
 
+// ================================================================ 7. ŞÖBƏLƏR (rəsmi bölmələr, tabel, bayramlar, təkrar qeydlər)
+const TEYINSIZ = 'teyinsiz';
+const SB = { q: '' };
+const TB = { bas: '', son: '', sorgu: 0 };
+const sobeUrl = (id) => `#/sobe/${encodeURIComponent(id)}`;
+const sadeAd = (s) => String(s ?? '').replace(/[əƏ]/g, 'e').replace(/[ıIİ]/g, 'i').replace(/[öÖ]/g, 'o').replace(/[üÜ]/g, 'u')
+  .replace(/[şŞ]/g, 's').replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g').toLowerCase();
+
+async function sobelerSehife() {
+  sehife.innerHTML = `
+    <div class="sehife-bas"><div><h1>Şöbələr</h1><p id="s-alt">&nbsp;</p></div>
+      <div class="sag"><button class="dugme" type="button" id="s-bayram">Bayram günləri</button>
+        <button class="dugme" type="button" id="s-tekrar">Təkrar qeydlər</button></div></div>
+    <div class="filtr-setri"><label class="sahe">${IKON.axtar}<input type="search" id="s-q" placeholder="Şöbə, kafedra, fakültə…" value="${esc(SB.q)}" aria-label="Şöbə axtar"></label></div>
+    <div id="s-siyahi"><div class="yuklenir">Yüklənir…</div></div>`;
+  $('#s-bayram').addEventListener('click', bayramPencere);
+  $('#s-tekrar').addEventListener('click', tekrarPencere);
+  const qab = $('#s-siyahi');
+  let d;
+  try {
+    d = await api('/api/sobeler');
+  } catch (e) {
+    qab.innerHTML = xetaHtml(e);
+    return;
+  }
+  if (!qab.isConnected) return;
+  const hamisi = d.qruplar.flatMap((g) => g.sobeler);
+  const cem = hamisi.reduce((c, s) => c + s.say, 0) + d.teyinsiz;
+  $('#s-alt').textContent = `${reqem(hamisi.length)} bölmə · ${reqem(cem)} əməkdaş qeydi`;
+  if (d.tekrarTeklif) $('#s-tekrar').innerHTML = `Təkrar qeydlər <span class="nisan warn yox">${reqem(d.tekrarTeklif)}</span>`;
+  const kart = (s) => `<a class="sobe-kart${s.say ? '' : ' bosdur'}" href="${sobeUrl(s.id)}">
+    <span><b>${esc(s.ad)}</b>${s.ana ? `<small>${esc(s.ana)}</small>` : ''}</span><span class="say">${reqem(s.say)}</span></a>`;
+  const ciz = () => {
+    const sozler = sadeAd(SB.q).split(/\s+/).filter(Boolean);
+    const uygun = (s) => sozler.every((x) => sadeAd(`${s.ad} ${s.ana}`).includes(x));
+    const bloklar = d.qruplar.map((g) => ({ ...g, sobeler: g.sobeler.filter(uygun) })).filter((g) => g.sobeler.length);
+    const teyinsiz = d.teyinsiz && !sozler.length ? `<a class="sobe-kart teyinsiz" href="${sobeUrl(TEYINSIZ)}"><span><b>Təyin olunmayıb</b>
+      <small>Şöbəsi kameradakı yazılışdan bilinmir — əməkdaşların şöbəsini seçin</small></span><span class="say">${reqem(d.teyinsiz)}</span></a>` : '';
+    qab.innerHTML = teyinsiz + (bloklar.map((g) => `<section class="sobe-qrup"><h2>${esc(g.ad)} <span class="alt-metn">${reqem(g.sobeler.length)}</span></h2>
+      <div class="sobe-setka">${g.sobeler.map(kart).join('')}</div></section>`).join('')
+      || `<div class="bos"><b>"${esc(SB.q)}" üzrə şöbə tapılmadı</b></div>`);
+  };
+  ciz();
+  $('#s-q').addEventListener('input', debounce((e) => { SB.q = e.target.value; ciz(); }, 120));
+}
+
+// ---------------------------------------------------------------- bir şöbə: işçilər və funksiyalar
+async function sobeSehife(id) {
+  sehife.innerHTML = `<a class="geri" href="#/sobeler">${IKON.geri}Şöbələr</a><div id="sb"><div class="yuklenir">Yüklənir…</div></div>`;
+  const qab = $('#sb');
+  let d;
+  let hamisi;
+  try {
+    [d, hamisi] = await Promise.all([api(`/api/sobeler/${encodeURIComponent(id)}`), api('/api/sobeler')]);
+  } catch (e) {
+    qab.innerHTML = xetaHtml(e);
+    return;
+  }
+  if (!qab.isConnected) return;
+  const teyinsiz = id === TEYINSIZ;
+  qab.innerHTML = `
+    <div class="sehife-bas"><div><h1>${esc(d.sobe.ad)}</h1><p>${d.sobe.ana ? `${esc(d.sobe.ana)} · ` : ''}${reqem(d.emekdaslar.length)} əməkdaş qeydi</p></div>
+      <div class="sag">${teyinsiz ? '' : '<button class="dugme" type="button" id="sb-mez">Məzuniyyət yarat</button><button class="dugme esasli" type="button" id="sb-tabel" aria-expanded="false" aria-controls="sb-tabel-yer">Tabel yarat</button>'}</div></div>
+    <div id="sb-tabel-yer"></div>
+    <section class="kart"><div class="kart-bas"><h2>Əməkdaşlar</h2></div><div class="cedvel-qab">${d.emekdaslar.length ? `<table>
+      <thead><tr><th>Əməkdaş</th><th>Vəzifə</th><th>Kameradakı yazılış</th><th></th></tr></thead>
+      <tbody>${d.emekdaslar.map((e) => `<tr><td><a class="adam" href="${kartUrl(e.id)}">${avatar(e)}<div><b>${esc(tamAd(e))}</b></div></a></td>
+        <td>${esc(e.vezife)}</td><td>${esc(e.sobe || '—')}${e.sobeMenbe === 'el' ? ' <span class="nisan info yox">əl ilə təyin olunub</span>' : ''}</td>
+        <td class="r"><button class="dugme" type="button" data-sobe-dey="${esc(e.id)}">${teyinsiz ? 'Şöbə seç' : 'Şöbəni dəyiş'}</button></td></tr>`).join('')}</tbody></table>`
+    : `<div class="bos"><b>${teyinsiz ? 'Hamısının şöbəsi təyin olunub' : 'Bu bölmədə əməkdaş yoxdur'}</b></div>`}</div></section>`;
+  for (const b of $$('[data-sobe-dey]', qab)) {
+    b.addEventListener('click', () => sobeSecPencere(d.emekdaslar.find((e) => e.id === b.dataset.sobeDey), d.sobe, hamisi.qruplar));
+  }
+  // tabel açıqdırsa, yeni məzuniyyət dərhal görünsün
+  $('#sb-mez')?.addEventListener('click', () => mezuniyyetPencere({ siyahi: d.emekdaslar,
+    sonra: () => { const yer = $('#sb-tabel-yer'); if (yer?.innerHTML) tabelQur(yer, d.sobe); } }));
+  $('#sb-tabel')?.addEventListener('click', (ev) => {
+    const yer = $('#sb-tabel-yer');
+    const aciq = !yer.innerHTML;
+    ev.currentTarget.setAttribute('aria-expanded', String(aciq));
+    if (aciq) tabelQur(yer, d.sobe); else { TB.sorgu += 1; yer.innerHTML = ''; }
+  });
+}
+
+function sobeSecPencere(e, sobe, qruplar) {
+  const secili = sobe.id === TEYINSIZ ? e.teklif : sobe.id;
+  const ad = (s) => `${s.ad}${s.ana ? ` — ${s.ana}` : ''}`;
+  const d = pencere(`${pencereBas(tamAd(e))}
+    <div class="forma"><label class="tam">Şöbə<select id="ss-sec"><option value="">Seçin…</option>${qruplar.map((g) => `<optgroup label="${esc(g.ad)}">${g.sobeler
+    .map((s) => `<option value="${esc(s.id)}"${s.id === secili ? ' selected' : ''}>${esc(ad(s))}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
+    <div class="alt-metn">Kameradakı yazılış: ${esc(e.sobe || '—')}.${sobe.id === TEYINSIZ && e.teklif ? ' Seçilmiş şöbə sistemin təklifidir — yoxlayın.' : ''}
+      Seçim yadda qalır və kameradan yeni siyahı gələndə dəyişmir.</div>
+    <div class="xeta-yer"></div>
+    <div class="dugmeler">${e.sobeMenbe === 'el' ? '<button class="dugme" type="button" id="ss-avto">Avtomatikə qaytar</button>' : ''}
+      <button class="dugme" type="button" data-bagla>Ləğv et</button><button class="dugme esasli" type="button" id="ss-yaz">Yadda saxla</button></div>`);
+  const yaz = (dugme, deyer) => gozleIsle(dugme, async () => {
+    await postJson(`/api/emekdaslar/${encodeURIComponent(e.id)}/sobe`, { sobe: deyer });
+    d.close();
+    yonlendir();
+  });
+  $('#ss-yaz', d).addEventListener('click', (ev) => {
+    const deyer = $('#ss-sec', d).value;
+    if (!deyer) { $('.xeta-yer', d).innerHTML = xetaHtml('Şöbəni seçin'); return; }
+    yaz(ev.currentTarget, deyer);
+  });
+  $('#ss-avto', d)?.addEventListener('click', (ev) => yaz(ev.currentTarget, ''));
+}
+
+// ---------------------------------------------------------------- tabel
+function tabelQur(yer, sobe) {
+  const buAy = () => { TB.bas = ayBasi(MEN.bugun); TB.son = ayinSonu(MEN.bugun.slice(0, 7)); };
+  const kecenAy = () => { const s = gunEkle(ayBasi(MEN.bugun), -1); TB.bas = ayBasi(s); TB.son = s; };
+  if (!TB.bas) buAy();
+  yer.innerHTML = `<section class="kart tabel-kart"><div class="kart-bas"><h2>Tabel</h2>
+      <button class="dugme" type="button" id="tb-excel">${IKON.excel}Excel yüklə</button></div>
+    <div class="kart-ici"><div class="filtr-setri">
+      <div class="seq" role="group" aria-label="Ay"><button type="button" id="tb-buay">Bu ay</button><button type="button" id="tb-kecen">Keçən ay</button></div>
+      <input type="date" id="tb-bas" aria-label="Başlanğıc tarixi"><span class="alt-metn">—</span><input type="date" id="tb-son" aria-label="Son tarix">
+    </div><div id="tb-netice"></div></div></section>`;
+  const yukle = async () => {
+    $('#tb-bas', yer).value = TB.bas;
+    $('#tb-son', yer).value = TB.son;
+    const qab = $('#tb-netice', yer);
+    const sorgu = TB.sorgu += 1;          // tarix tez-tez dəyişəndə köhnə cavab yenisini əvəz etməsin
+    const dugme = $('#tb-excel', yer);
+    dugme.disabled = true;
+    qab.classList.add('gozle');
+    try {
+      const t = await api(`/api/sobeler/${encodeURIComponent(sobe.id)}/tabel?bas=${TB.bas}&son=${TB.son}`);
+      if (sorgu !== TB.sorgu || !qab.isConnected) return;
+      qab.innerHTML = tabelHtml(t);
+      dugme.disabled = !t.adam;
+    } catch (e) {
+      if (sorgu === TB.sorgu) qab.innerHTML = xetaHtml(e);
+    } finally {
+      if (sorgu === TB.sorgu) qab.classList.remove('gozle');
+    }
+  };
+  $('#tb-buay', yer).addEventListener('click', () => { buAy(); yukle(); });
+  $('#tb-kecen', yer).addEventListener('click', () => { kecenAy(); yukle(); });
+  for (const a of ['bas', 'son']) {
+    $(`#tb-${a}`, yer).addEventListener('change', (e) => { if (e.target.value) { TB[a] = e.target.value; yukle(); } });
+  }
+  $('#tb-excel', yer).addEventListener('click', (e) => excelEndir(`bas=${TB.bas}&son=${TB.son}`, e.currentTarget,
+    `/api/sobeler/${encodeURIComponent(sobe.id)}/tabel/excel`));
+  yukle();
+}
+
+function tabelHtml(t) {
+  if (!t.adam) return '<div class="bos"><b>Bu aralıqda tabelə düşən əməkdaş yoxdur</b></div>';
+  const xana = (x) => {
+    const sinif = [x.isare && 'isareli', typeof x.deyer === 'string' && x.deyer && (MEZ_NOV.some(([, , kod]) => kod === x.deyer) ? 'h-mez' : `h-${x.deyer}`)].filter(Boolean).join(' ');
+    return `<td class="${sinif}"${x.isare ? ` title="${esc(x.isare)}"` : ''}>${esc(x.deyer)}${x.isare ? `<span class="sr"> ${esc(x.isare)}</span>` : ''}</td>`;
+  };
+  const xeberdarliq = t.melumatsiz.length ? `<div class="qeyd-qutu tabel-qeyd">Bu iş günlərində heç bir əməkdaşın keçidi yoxdur: ${t.melumatsiz.map(tarixYaz).join(', ')}.
+    Kamera sistemi işləməyibsə xanaları Excel-də doldurun, bayramdırsa "Bayram günləri"nə əlavə edin. Bu günlərə "q" yazılmır.</div>` : '';
+  return `${xeberdarliq}<div class="tabel-legend"><span><b>i</b> istirahət</span><span><b>B</b> bayram</span><span><b>q</b> gəlməyib</span>${MEZ_NOV.map(([, ad, kod]) => `<span><b>${kod}</b> ${ad.toLocaleLowerCase('az')}</span>`).join('')}
+      <span><i class="isareli"></i> yoxlanmalı xana: ${reqem(t.isareli)} (səbəb üçün üzərinə gəlin)</span></div>
+    ${t.aylar.map((ay) => `<h3 class="tabel-ay">${esc(ay.basliq)}</h3><div class="cedvel-qab"><table class="tabel">
+      <thead><tr><th>№</th><th class="ad">Soyadı, adı</th><th class="vz">Vəzifəsi</th>${ay.gunler.map((g) => `<th title="${tarixYaz(g)}, ${hefteQisa(g)}">${Number(g.slice(8))}</th>`).join('')}<th title="İşə çıxdığı günlərin sayı">Gün</th></tr></thead>
+      <tbody>${ay.setirler.map((s, i) => `<tr><td>${i + 1}</td><td class="ad"><a href="${kartUrl(s.id)}">${esc(`${s.soyad} ${s.ad}`.trim())}</a>${s.aktiv ? '' : '<small>aktiv deyil</small>'}${s.kamerasiz ? '<small>paneldən əlavə olunub, kamera tanımır — əl ilə doldurun</small>' : ''}${s.qeydSayi > 1 ? `<small>${s.qeydSayi} qeyd birləşdirilib</small>` : ''}</td>
+        <td class="vz">${esc(s.vezife)}</td>${s.xanalar.map(xana).join('')}<td><b>${s.isGunu}</b></td></tr>`).join('')}</tbody></table></div>`).join('')}`;
+}
+
+// ---------------------------------------------------------------- bayram təqvimi
+async function bayramPencere() {
+  const d = pencere(`${pencereBas('Bayram günləri')}
+    <div class="alt-metn">Bayram və köçürülən istirahət günləri. Tabeldə "B" yazılır, Hesabatda həmin gün gəlməyən "gəlməyib" sayılmır.</div>
+    <div class="forma"><label>Başlanğıc<input type="date" id="by-bas"></label><label>Son (bir gündürsə boş)<input type="date" id="by-son"></label>
+      <label>Ad<input type="text" id="by-ad" maxlength="80" placeholder="Bayram"></label></div>
+    <div class="xeta-yer"></div>
+    <div class="dugmeler"><button class="dugme esasli" type="button" id="by-yaz">Əlavə et</button></div>
+    <div id="by-siyahi"><div class="yuklenir">Yüklənir…</div></div>`);
+  const yukle = async () => {
+    const s = await api('/api/bayramlar');
+    MEN.bayramlar = s.map((b) => b.tarix);
+    const qab = $('#by-siyahi', d);
+    if (!qab) return;
+    qab.innerHTML = s.length ? `<ul class="tarixce sil-siyahi">${s.map((b) => `<li><span><b>${tarixYaz(b.tarix)}</b> ${hefteQisa(b.tarix)} · ${esc(b.ad)}</span>
+      <button class="dugme" type="button" data-sil="${esc(b.tarix)}" aria-label="${tarixYaz(b.tarix)} bayramını sil">Sil</button></li>`).join('')}</ul>` : '<div class="bos">Bayram günü yoxdur</div>';
+    for (const b of $$('[data-sil]', qab)) {
+      b.addEventListener('click', () => gozleIsle(b, async () => { await api(`/api/bayramlar/${b.dataset.sil}`, { method: 'DELETE' }); await yukle(); }));
+    }
+  };
+  $('#by-yaz', d).addEventListener('click', (ev) => gozleIsle(ev.currentTarget, async () => {
+    await postJson('/api/bayramlar', { bas: $('#by-bas', d).value, son: $('#by-son', d).value, ad: $('#by-ad', d).value });
+    for (const x of ['#by-bas', '#by-son', '#by-ad']) $(x, d).value = '';
+    await yukle();
+  }));
+  yukle().catch((e) => { const q = $('#by-siyahi', d); if (q) q.innerHTML = xetaHtml(e); });
+}
+
+// ---------------------------------------------------------------- eyni adamın təkrar qeydləri
+async function tekrarPencere() {
+  const d = pencere(`${pencereBas('Təkrar qeydlər')}
+    <div class="alt-metn">Adı və soyadı eyni olan qeydlər. Təsdiqlədiyiniz qeydlər tabeldə bir adam sayılır və keçidləri birlikdə hesablanır. Adaşdırlarsa "Ayrı adamlardır" seçin.</div>
+    <div class="xeta-yer"></div><div id="tk-siyahi"><div class="yuklenir">Yüklənir…</div></div>`, { genis: true });
+  const setir = (e) => `${avatar(e)}<span><b>${esc(tamAd(e))}</b><small>${esc([e.vezife, e.sobe, e.aktiv ? '' : 'aktiv deyil'].filter(Boolean).join(' · '))}</small></span>`;
+  const yukle = async () => {
+    const { teklif, tesdiq } = await api('/api/eyni-sexs');
+    const qab = $('#tk-siyahi', d);
+    if (!qab) return;
+    qab.innerHTML = `${teklif.length ? teklif.map((q, i) => `<div class="tk-qrup" data-qrup="${i}">${q.map((e, j) => `<label class="tk-setir"><input type="checkbox" value="${j}" checked>${setir(e)}</label>`).join('')}
+        <div class="dugmeler"><button class="dugme" type="button" data-redd>Ayrı adamlardır</button><button class="dugme esasli" type="button" data-tesdiq>Seçilənlər bir adamdır</button></div></div>`).join('')
+      : '<div class="bos"><b>Baxılmamış təkrar qeyd yoxdur</b></div>'}
+      ${tesdiq.length ? `<details><summary>Təsdiqlənənlər (${tesdiq.length})</summary>${tesdiq.map((t, i) => `<div class="tk-qrup">${t.qeydler.map((e) => `<div class="tk-setir">${setir(e)}</div>`).join('')}
+        <div class="dugmeler"><button class="dugme" type="button" data-ayir="${i}">Ayır</button></div></div>`).join('')}</details>` : ''}`;
+    const isle = (b, yol, govde) => b.addEventListener('click', () => gozleIsle(b, async () => { await postJson(yol, govde()); await yukle(); }));
+    for (const x of $$('[data-qrup]', qab)) {
+      const q = teklif[Number(x.dataset.qrup)];
+      isle($('[data-tesdiq]', x), '/api/eyni-sexs', () => ({ idler: $$('input:checked', x).map((c) => q[Number(c.value)].id) }));
+      isle($('[data-redd]', x), '/api/eyni-sexs/redd', () => ({ idler: q.map((e) => e.id) }));
+    }
+    for (const b of $$('[data-ayir]', qab)) isle(b, '/api/eyni-sexs/ayir', () => ({ esas: tesdiq[Number(b.dataset.ayir)].esas }));
+  };
+  // pəncərə bağlananda düymədəki say yenilənsin
+  d.addEventListener('close', () => { if (location.hash === '#/sobeler') sobelerSehife(); }, { once: true });
+  yukle().catch((e) => { const q = $('#tk-siyahi', d); if (q) q.innerHTML = xetaHtml(e); });
+}
+
+// ================================================================ 8. MƏZUNİYYƏT, ÖDƏNİŞLİ MƏZUNİYYƏT, EZAMİYYƏT
+const MEZ_NOV = [['mezuniyyet', 'Məzuniyyət', 'M'], ['odenisli', 'Ödənişli məzuniyyət', 'ÖM'], ['ezamiyyet', 'Ezamiyyət', 'E']];
+const MEZ_VEZIYYET = [['indi', 'Hazırda'], ['gelecek', 'Gələcək'], ['bitib', 'Bitmiş'], ['hamisi', 'Hamısı']];
+const MZ = { q: '', nov: '', veziyyet: 'indi', siyahi: [], sehife: 0, olcu: 25 };
+const mezNisan = (m) => `<span class="nisan info yox" title="${esc(m.novAd ?? m.ad)}">${esc(m.novAd ?? m.ad)}</span>`;
+const mezTarix = (m) => (m.bas === m.son ? tarixYaz(m.bas) : `${tarixYaz(m.bas)} — ${tarixYaz(m.son)}`);
+
+async function mezuniyyetlerSehife() {
+  sehife.innerHTML = `
+    <div class="sehife-bas"><div><h1>Məzuniyyətlər</h1><p>Məzuniyyət, ödənişli məzuniyyət və ezamiyyət günləri qayıb sayılmır, tabeldə M, ÖM və E yazılır.</p></div>
+      <div class="sag"><button class="dugme esasli" type="button" id="m-yarat">${IKON_KADR.elave}Məzuniyyət yarat</button></div></div>
+    <div class="filtr-setri">
+      <label class="sahe">${IKON.axtar}<input type="search" id="m-q" placeholder="Ad, soyad, şöbə, qeyd…" value="${esc(MZ.q)}" aria-label="Axtarış"></label>
+      <select id="m-nov" aria-label="Növ"><option value="">Bütün növlər</option>${MEZ_NOV.map(([k, ad]) => `<option value="${k}"${MZ.nov === k ? ' selected' : ''}>${ad}</option>`).join('')}</select>
+    </div>
+    <div class="filtr-setri" id="m-veziyyet"></div>
+    <section class="kart"><div class="cedvel-qab cerceve" id="m-cedvel"><div class="yuklenir">Yüklənir…</div></div><div id="m-sehifeleme"></div></section>`;
+  $('#m-yarat').addEventListener('click', () => mezuniyyetPencere({ sonra: mezuniyyetlerYukle }));
+  $('#m-q').addEventListener('input', debounce((e) => { MZ.q = e.target.value; MZ.sehife = 0; mezuniyyetlerCiz(); }, 150));
+  $('#m-nov').addEventListener('change', (e) => { MZ.nov = e.target.value; MZ.sehife = 0; mezuniyyetlerCiz(); });
+  await mezuniyyetlerYukle();
+}
+
+async function mezuniyyetlerYukle() {
+  const qab = $('#m-cedvel');
+  if (!qab) return;
+  try {
+    MZ.siyahi = await api('/api/mezuniyyetler');
+    if (qab.isConnected) mezuniyyetlerCiz();
+  } catch (e) {
+    qab.innerHTML = xetaHtml(e);
+  }
+}
+
+function mezuniyyetlerCiz() {
+  const qab = $('#m-cedvel');
+  if (!qab) return;
+  const sozler = sadeAd(MZ.q).split(/\s+/).filter(Boolean);
+  const suzulen = MZ.siyahi.filter((m) => (!MZ.nov || m.nov === MZ.nov)
+    && sozler.every((s) => sadeAd(`${m.ad} ${m.soyad} ${m.sobe} ${m.vezife} ${m.qeyd}`).includes(s)));
+  const uygun = (k) => suzulen.filter((m) => k === 'hamisi' || m.veziyyet === k);
+  $('#m-veziyyet').innerHTML = `<div class="seq" role="group" aria-label="Vəziyyət">${MEZ_VEZIYYET.map(([k, ad]) => `<button type="button" data-mv="${k}"
+    class="${MZ.veziyyet === k ? 'aktiv' : ''}" aria-pressed="${MZ.veziyyet === k}">${ad}<span class="n">${uygun(k).length}</span></button>`).join('')}</div>`;
+  for (const b of $$('[data-mv]')) b.addEventListener('click', () => { MZ.veziyyet = b.dataset.mv; MZ.sehife = 0; mezuniyyetlerCiz(); });
+  const siyahi = uygun(MZ.veziyyet);
+  MZ.sehife = Math.min(MZ.sehife, Math.max(0, Math.ceil(siyahi.length / MZ.olcu) - 1));
+  const gorunen = siyahi.slice(MZ.sehife * MZ.olcu, (MZ.sehife + 1) * MZ.olcu);
+  qab.innerHTML = siyahi.length ? mezuniyyetCedveli(gorunen, { adam: true })
+    : `<div class="bos"><b>${MZ.siyahi.length ? 'Bu seçimə uyğun məzuniyyət yoxdur' : 'Hələ məzuniyyət yaradılmayıb'}</b></div>`;
+  mezuniyyetDuymeleri(qab, gorunen, mezuniyyetlerYukle);
+  sehifelemeQur($('#m-sehifeleme'), siyahi.length, MZ, () => {
+    mezuniyyetlerCiz();
+    qab.closest('.kart').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+}
+
+/** Həm ümumi səhifə, həm əməkdaşın kartı üçün */
+function mezuniyyetCedveli(siyahi, { adam = false } = {}) {
+  return `<table><thead><tr>${adam ? '<th>Əməkdaş</th>' : ''}<th>Növ</th><th>Tarix</th><th class="r">İş günü</th><th>Qeyd</th><th></th></tr></thead>
+    <tbody>${siyahi.map((m) => `<tr>
+      ${adam ? `<td><a class="adam" href="${kartUrl(m.emekdas_id)}">${avatar({ ...m, id: m.emekdas_id })}<div><b>${esc(tamAd(m))}</b><span class="alt">${esc([m.vezife, m.sobe].filter(Boolean).join(' · '))}</span></div></a></td>` : ''}
+      <td>${mezNisan(m)}</td>
+      <td><b>${mezTarix(m)}</b><div class="alt">${{ indi: 'hazırda', gelecek: 'gələcək', bitib: 'bitib' }[m.veziyyet]} · ${reqem(m.gun)} gün</div></td>
+      <td class="r">${reqem(m.isGunu)}</td>
+      <td class="genis">${esc(m.qeyd)}<div class="alt">${esc(m.kim)}</div></td>
+      <td class="r"><span class="mez-duymeler"><button class="dugme" type="button" data-mdey="${m.id}">Dəyiş</button>
+        <button class="dugme" type="button" data-msil="${m.id}">Sil</button></span></td></tr>`).join('')}</tbody></table>`;
+}
+
+function mezuniyyetDuymeleri(qab, siyahi, sonra) {
+  const tap = (id) => siyahi.find((m) => String(m.id) === id);
+  for (const b of $$('[data-mdey]', qab)) b.addEventListener('click', () => mezuniyyetPencere({ m: tap(b.dataset.mdey), sonra }));
+  for (const b of $$('[data-msil]', qab)) b.addEventListener('click', () => mezuniyyetSilPencere(tap(b.dataset.msil), sonra));
+}
+
+/**
+ * Yaratma (emekdas — əvvəlcədən seçilmiş əməkdaş, siyahi — seçim üçün əməkdaşlar; yoxdursa hamısı) və dəyişmə (m) pəncərəsi.
+ * sonra — uğurdan sonra çağırılır.
+ */
+async function mezuniyyetPencere({ m = null, emekdas = null, siyahi = null, sonra = () => {} } = {}) {
+  let secili = m ? { id: m.emekdas_id, ad: m.ad, soyad: m.soyad } : emekdas;
+  const sabit = Boolean(secili);
+  const basliq = m ? 'Məzuniyyəti dəyiş' : 'Məzuniyyət yarat';
+  let hamisi = siyahi ?? [];
+  if (!sabit && !siyahi) {
+    const gozle = pencere(`${pencereBas(basliq)}<div class="yuklenir">Yüklənir…</div>`);
+    try {
+      hamisi = await api('/api/emekdaslar');
+    } catch (x) {
+      pencere(`${pencereBas(basliq)}${xetaHtml(x)}`);
+      return;
+    }
+    if (!gozle.open) return;
+  }
+  const d = pencere(`${pencereBas(basliq)}
+    <form class="forma mez-forma" id="mf-forma" novalidate>
+      ${sabit ? `<div class="mez-secili"><span class="alt-metn">Əməkdaş</span><b>${esc(tamAd(secili))}</b></div>`
+    : `<label class="tam">Əməkdaş<input type="search" id="mf-q" placeholder="Ad və ya soyad yazın…" autocomplete="off"></label>
+      <div class="mez-siyahi" id="mf-siyahi" role="group" aria-label="Əməkdaşlar"></div>`}
+      <fieldset class="mez-novler"><legend>Növ</legend>${MEZ_NOV.map(([k, ad, kod]) => `<label><input type="radio" name="mf-nov" value="${k}"${(m?.nov ?? 'mezuniyyet') === k ? ' checked' : ''}>${ad} <span class="alt-metn">(${kod})</span></label>`).join('')}</fieldset>
+      <label>Başlanğıc<input type="date" id="mf-bas" value="${esc(m?.bas ?? '')}" required></label>
+      <label>Son gün (daxil)<input type="date" id="mf-son" value="${esc(m?.son ?? '')}" required></label>
+      <label class="tam">Qeyd (məsələn, əmrin nömrəsi)<input type="text" id="mf-qeyd" maxlength="300" value="${esc(m?.qeyd ?? '')}" autocomplete="off"></label>
+    </form>
+    <div class="alt-metn" id="mf-say" role="status"></div>
+    <div class="xeta-yer"></div>
+    <div class="dugmeler"><button class="dugme" type="button" data-bagla>Ləğv et</button>
+      <button class="dugme esasli" type="submit" form="mf-forma" id="mf-yaz">${m ? 'Yadda saxla' : 'Yarat'}</button></div>`);
+  const [bas, son] = [$('#mf-bas', d), $('#mf-son', d)];
+  const say = () => {
+    let metn = '';
+    if (bas.value && son.value && bas.value <= son.value) {
+      let [gun, is] = [0, 0];
+      for (let t = bas.value; t <= son.value && gun <= 366; t = gunEkle(t, 1)) { gun += 1; if (isGunu(t)) is += 1; }
+      if (gun <= 366) metn = `${gun} gün, onlardan ${is} iş günü. Şənbə, bazar və bayram günləri tabeldə i və ya B qalır.`;
+    }
+    $('#mf-say', d).textContent = metn;
+  };
+  bas.addEventListener('change', () => { if (!son.value || son.value < bas.value) son.value = bas.value; say(); });
+  son.addEventListener('change', say);
+  say();
+  if (!sabit) {
+    const ciz = () => {
+      const sozler = sadeAd($('#mf-q', d).value).split(/\s+/).filter(Boolean);
+      const uygun = hamisi.filter((e) => sozler.every((s) => sadeAd(`${e.ad} ${e.soyad} ${e.vezife} ${e.sobe}`).includes(s)));
+      // seçilən əməkdaş axtarış dəyişəndə gizli qalmasın: siyahının əvvəlində saxlanılır
+      const gorunen = [...(secili ? [secili] : []), ...uygun.filter((e) => e.id !== secili?.id)].slice(0, 30);
+      const qalan = uygun.filter((e) => e.id !== secili?.id).length + (secili ? 1 : 0) - gorunen.length;
+      $('#mf-siyahi', d).innerHTML = gorunen.map((e, i) => `<label class="mez-adam"><input type="radio" name="mf-adam" value="${i}"${e.id === secili?.id ? ' checked' : ''}>
+        <span><b>${esc(tamAd(e))}</b><small>${esc([e.vezife, e.sobe].filter(Boolean).join(' · '))}</small></span></label>`).join('')
+        + (qalan > 0 ? `<div class="alt-metn">daha ${reqem(qalan)} nəfər — axtarışı dəqiqləşdirin</div>` : '')
+        || '<div class="bos">Əməkdaş tapılmadı</div>';
+      for (const r of $$('[name="mf-adam"]', d)) r.addEventListener('change', () => { secili = gorunen[Number(r.value)]; });
+    };
+    ciz();
+    $('#mf-q', d).addEventListener('input', debounce(ciz, 120));
+    $('#mf-q', d).focus();
+  }
+  $('#mf-forma', d).addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    gozleIsle($('#mf-yaz', d), async () => {
+      if (!secili) throw new Error('Əməkdaşı seçin');
+      const govde = { emekdas_id: secili.id, nov: $('[name="mf-nov"]:checked', d).value, bas: bas.value, son: son.value, qeyd: $('#mf-qeyd', d).value };
+      if (m) await api(`/api/mezuniyyetler/${m.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) });
+      else await postJson('/api/mezuniyyetler', govde);
+      d.close();
+      await sonra();
+    });
+  });
+}
+
+function mezuniyyetSilPencere(m, sonra) {
+  const d = pencere(`${pencereBas('Məzuniyyəti sil')}
+    <p><b>${esc(tamAd(m))}</b> — ${esc(m.novAd)}, ${mezTarix(m)} silinsin?</p>
+    <div class="alt-metn">Bu günlər yenidən adi iş günü sayılacaq: işə gəlməyibsə, "gəlməyib" və tabeldə "q" ola bilər.</div>
+    <div class="xeta-yer"></div>
+    <div class="dugmeler"><button class="dugme" type="button" data-bagla>Ləğv et</button>
+      <button class="dugme tehlukeli" type="button" id="ms-sil">${IKON_KADR.sil}Sil</button></div>`);
+  $('#ms-sil', d).addEventListener('click', (ev) => gozleIsle(ev.currentTarget, async () => {
+    await api(`/api/mezuniyyetler/${m.id}`, { method: 'DELETE' });
+    d.close();
+    await sonra();
+  }));
+}
+
+/** Əməkdaşın kartındakı "Məzuniyyət və ezamiyyət" bölməsi */
+async function mezuniyyetBlokuYukle(e) {
+  const qab = $('#m-blok');
+  if (!qab) return;
+  try {
+    const s = await api(`/api/mezuniyyetler?emekdas=${encodeURIComponent(e.id)}`);
+    if (!qab.isConnected) return;
+    qab.innerHTML = s.length ? mezuniyyetCedveli(s) : '<div class="bos">Məzuniyyət və ezamiyyət yoxdur</div>';
+    // dəyişiklik bu günün vəziyyətinə və tarixçəyə də təsir edir — kart bütöv yenilənir
+    mezuniyyetDuymeleri(qab, s, () => emekdasSehife(e.id));
+  } catch (x) {
+    qab.innerHTML = xetaHtml(x);
+  }
+}
+
 // ================================================================ yönləndirmə
 async function yonlendir() {
   clearInterval(taymer);
@@ -1622,7 +2038,7 @@ async function yonlendir() {
   ipucuGizle();
   cekmeceBagla(false);
   const [, yol = 'umumi', param] = (location.hash || '#/umumi').split('/');
-  const nav = yol === 'emekdas' ? 'emekdaslar' : yol;
+  const nav = { emekdas: 'emekdaslar', sobe: 'sobeler' }[yol] ?? yol;
   for (const a of $$('.nav a')) {
     a.classList.toggle('aktiv', a.dataset.nav === nav);
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -1634,6 +2050,9 @@ async function yonlendir() {
   if (yol === 'kecidler') return kecidlerSehife();
   if (yol === 'hadiseler') return hadiselerSehife();
   if (yol === 'qrafikler') return qrafiklerSehife();
+  if (yol === 'sobeler') return sobelerSehife();
+  if (yol === 'mezuniyyetler') return mezuniyyetlerSehife();
+  if (yol === 'sobe' && param) return sobeSehife(decodeURIComponent(param));
   if (location.hash && location.hash !== '#/umumi') history.replaceState(null, '', '#/umumi');
   return umumiSehife();
 }

@@ -32,6 +32,8 @@ export async function excelYaz({ setirler, xulase }, { bas, son, filtr, istifade
     { header: 'Vəzifə', key: 'vezife', width: 20 }, { header: 'Qrafik', key: 'qrafik', width: 22 },
     { header: 'Gəldiyi gün', key: 'gelenGun', width: 10 },
     { header: 'Gəlmədiyi iş günü', key: 'gelmeyenGun', width: 11 },
+    { header: 'Məzuniyyət (iş günü)', key: 'mezuniyyetGun', width: 12 },
+    { header: 'Ezamiyyət (iş günü)', key: 'ezamiyyetGun', width: 11 },
     { header: 'Cəmi işdə', key: 'isde', width: 11, style: { numFmt: VAXT } },
     { header: 'Cəmi işdə olmama', key: 'olmama', width: 12, style: { numFmt: VAXT } },
     { header: 'Cəmi kənarda (sözlə)', key: 'olmamaSoz', width: 15 },
@@ -53,7 +55,7 @@ export async function excelYaz({ setirler, xulase }, { bas, son, filtr, istifade
     { header: 'Soyad', key: 'soyad', width: 18 }, { header: 'Ad', key: 'ad', width: 14 },
     { header: 'Ata adı', key: 'ata', width: 14 }, { header: 'Şöbə', key: 'sobe', width: 28 },
     { header: 'Vəzifə', key: 'vezife', width: 20 }, { header: 'Qrafik', key: 'qrafik', width: 13 },
-    { header: 'Vəziyyət', key: 'veziyyet', width: 12 },
+    { header: 'Vəziyyət', key: 'veziyyet', width: 20 },
     { header: 'Gəliş', key: 'gelis', width: 9 }, { header: 'Çıxış', key: 'cixis', width: 9 },
     { header: 'İşdə olma', key: 'isde', width: 10, style: { numFmt: VAXT } },
     { header: 'İşdə olmama', key: 'olmama', width: 11, style: { numFmt: VAXT } },
@@ -66,11 +68,12 @@ export async function excelYaz({ setirler, xulase }, { bas, son, filtr, istifade
   for (const s of setirler) {
     const geldi = s.veziyyet === 'geldi';
     const r = g.addRow({
-      ...s, qrafik: qrafikYaz(s.qrafik), veziyyet: VEZIYYET[s.veziyyet] ?? s.veziyyet, gelis: s.gelis ?? '', cixis: s.cixis ?? '',
+      ...s, qrafik: qrafikYaz(s.qrafik), veziyyet: (s.veziyyet === 'mezuniyyet' ? s.mezuniyyet.ad : VEZIYYET[s.veziyyet]) ?? s.veziyyet,
+      gelis: s.gelis ?? '', cixis: s.cixis ?? '',
       isde: geldi ? gun(s.isdeSan) : null, olmama: geldi ? gun(s.olmamaSan) : null,
       olmamaSoz: geldi ? muddetSoz(s.olmamaSan) : '', bosluqlar: (s.bosluqlar ?? []).map(bosluqYaz).join('; '),
       gecikme: geldi && s.gecikmeSan ? gun(s.gecikmeSan) : null, erken: geldi && s.erkenCixisSan ? gun(s.erkenCixisSan) : null,
-      qeyd: [s.binadadir ? 'hazırda binadadır' : '', ...s.qeydler].filter(Boolean).join('; '),
+      qeyd: [geldi && s.mezuniyyet ? `${s.mezuniyyet.ad} günü gəlib` : '', s.binadadir ? 'hazırda binadadır' : '', ...s.qeydler].filter(Boolean).join('; '),
     });
     if (s.veziyyet === 'gelmeyib') r.font = { color: { argb: 'FFC00000' } };
   }

@@ -3,12 +3,15 @@ import express from 'express';
 import { GirisLimiti, kukiOxu, parolYoxla, sessiyaAc, sessiyaBagla, sessiyaTap } from './auth.js';
 import { buGun, indiYaz } from './db.js';
 import { excelYaz } from './excel.js';
-import { isGunudur } from './davamiyyet.js';
+import { bayramCemi, bayramSiyahisi, isGunuSayilir } from './bayram.js';
 import { AZ, SorguXetasi, araliq, emekdasSec, gunSetri, hesabatQur, kecidHeddi, kecideGore, kecidReytinqi, qrafikQisa } from './hesabat.js';
 import { ipNormal, siqnalCemi, siqnallariOxu } from './ingest.js';
+import { mezuniyyetXeritesi } from './mezuniyyet.js';
+import { mezuniyyetRouter } from './mezuniyyetApi.js';
 import { qrafikTap, qrafikXeritesi } from './qrafik.js';
 import { qrafikRouter } from './qrafikApi.js';
 import { emekdasRouter } from './emekdasApi.js';
+import { sobeRouter } from './sobeApi.js';
 
 export const KUKI = 'aztu_hr';
 const KATEQORIYA = new Set(['emekdas', 'telebe', 'taninmayan', 'diger']);
@@ -67,7 +70,8 @@ export function apiRouter(db, k, log = console) {
   });
 
   r.get('/men', (req, res) => {
-    res.json({ ad: req.istifadeci.ad, rol: req.istifadeci.rol, bugun: buGun(), isBaslama: k.isBaslama, isBitme: k.isBitme });
+    res.json({ ad: req.istifadeci.ad, rol: req.istifadeci.rol, bugun: buGun(), isBaslama: k.isBaslama, isBitme: k.isBitme,
+      bayramlar: bayramSiyahisi(db).map((b) => b.tarix) });
   });
 
   r.get('/umumi', (req, res) => {
@@ -91,18 +95,22 @@ export function apiRouter(db, k, log = console) {
         gunler.get(h.emekdas_id).push(h);
       }
       // "Bu gün diqqət" paneli üçün adlar da: kim binadadır, kim gecikib, kim hələ gəlməyib (iş günü)
-      const siyahi = { binada: [], geciken: [], gelmeyen: [] };
-      const isGunu = isGunudur(bugun);
+      const siyahi = { binada: [], geciken: [], gelmeyen: [], mezuniyyet: [] };
+      const bayramlar = bayramCemi(db, bugun, bugun);
+      const isGunu = isGunuSayilir(bugun, bayramlar);
+      const mezuniyyet = mezuniyyetXeritesi(db, bugun, bugun);
       const aktivler = emekdasSec(db);
       const qrafik = qrafikXeritesi(db, k, aktivler.map((e) => e.id), bugun, bugun);
       for (const e of aktivler) {
         const qisa = { id: e.id, ad: e.ad, soyad: e.soyad, sobe: e.sobe, vezife: e.vezife, sekil_var: e.sekil_var };
         const hadiseler = gunler.get(e.id);
+        const m = isGunu ? mezuniyyet(e.id, bugun) : null;
+        if (m) siyahi.mezuniyyet.push({ ...qisa, mezuniyyet: m, gelib: Boolean(hadiseler) });
         if (!hadiseler) {
-          if (isGunu) siyahi.gelmeyen.push(qisa);
+          if (isGunu && !m) siyahi.gelmeyen.push(qisa);
           continue;
         }
-        const g = gunSetri(bugun, hadiseler, qrafik(e.id, bugun), bugun);
+        const g = gunSetri(bugun, hadiseler, qrafik(e.id, bugun), bugun, undefined, { bayramlar, mezuniyyet: m });
         const x = { ...qisa, gelis: g.gelis, cixis: g.cixis, gecikmeSan: g.gecikmeSan, olmamaSan: g.olmamaSan };
         if (g.binadadir) siyahi.binada.push(x);
         if (g.gecikmeSan > 0) siyahi.geciken.push(x);
@@ -200,12 +208,15 @@ export function apiRouter(db, k, log = console) {
       gunler.get(h.emekdas_id).push(h);
     }
     const qrafik = qrafikXeritesi(db, k, siyahi.map((e) => e.id), bugun, bugun);
+    const bayramlar = bayramCemi(db, bugun, bugun);
+    const mezuniyyetTap = mezuniyyetXeritesi(db, bugun, bugun);
     res.json(siyahi.map((e) => {
+      const mezuniyyet = isGunuSayilir(bugun, bayramlar) ? mezuniyyetTap(e.id, bugun) : null;
       const q = qrafik(e.id, bugun);
       const hadiseler = gunler.get(e.id);
-      if (!hadiseler) return { ...e, qrafik: qrafikQisa(q), bugun: null };
-      const g = gunSetri(bugun, hadiseler, q, bugun);
-      return { ...e, qrafik: g.qrafik, bugun: { gelis: g.gelis, cixis: g.cixis, binadadir: g.binadadir, gecikmeSan: g.gecikmeSan,
+      if (!hadiseler) return { ...e, qrafik: qrafikQisa(q), mezuniyyet, bugun: null };
+      const g = gunSetri(bugun, hadiseler, q, bugun, undefined, { bayramlar, mezuniyyet });
+      return { ...e, qrafik: g.qrafik, mezuniyyet, bugun: { gelis: g.gelis, cixis: g.cixis, binadadir: g.binadadir, gecikmeSan: g.gecikmeSan,
         olmamaSan: g.olmamaSan } };
     }));
   });
@@ -216,7 +227,8 @@ export function apiRouter(db, k, log = console) {
     const bugun = buGun();
     const hadiseler = db.prepare(`SELECT saat, istiqamet, kamera FROM hadiseler
       WHERE emekdas_id = ? AND tarix = ? ORDER BY saat`).all(e.id, bugun);
-    res.json({ ...e, bugun: { ...gunSetri(bugun, hadiseler, qrafikTap(db, k, e.id, bugun), bugun), hadiseler } });
+    res.json({ ...e, bugun: { ...gunSetri(bugun, hadiseler, qrafikTap(db, k, e.id, bugun), bugun, undefined,
+      { bayramlar: bayramCemi(db, bugun, bugun), mezuniyyet: mezuniyyetXeritesi(db, bugun, bugun)(e.id, bugun) }), hadiseler } });
   });
 
   r.get('/emekdaslar/:id/sekil', (req, res) => {
@@ -284,6 +296,8 @@ export function apiRouter(db, k, log = console) {
 
   r.use(emekdasRouter(db, k, log));
   r.use(qrafikRouter(db, k, log));
+  r.use(sobeRouter(db, k, log));
+  r.use(mezuniyyetRouter(db, log));
 
   r.use((err, req, res, next) => {
     if (err?.type === 'entity.too.large') return res.status(413).json({ xeta: 'Fayl çox böyükdür' });

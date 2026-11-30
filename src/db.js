@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ilkinBayramlar } from './bayram.js';
 
 const SXEM = `
 CREATE TABLE IF NOT EXISTS emekdaslar (
@@ -85,6 +86,29 @@ CREATE TABLE IF NOT EXISTS sekil_linkleri (
   bitir INTEGER NOT NULL,               -- ms
   istifade TEXT                         -- şəkil alınan vaxt; doludursa link bağlıdır
 );
+-- HR-in paneldən təyin etdiyi rəsmi şöbə (sobe.js id-si): kameradakı yazılışdan üstündür, siyahı yenilənəndə qalır
+CREATE TABLE IF NOT EXISTS sobe_teyinat (
+  emekdas_id TEXT PRIMARY KEY REFERENCES emekdaslar(id) ON DELETE CASCADE,
+  sobe TEXT NOT NULL, kim TEXT NOT NULL, yaradilib TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bayramlar (
+  tarix TEXT PRIMARY KEY, ad TEXT NOT NULL, kim TEXT NOT NULL, yaradilib TEXT NOT NULL
+);
+-- HR-in "bu qeydlər bir adamdır" təsdiqi (esas_id — qrupun açarı) və "ayrı adamlardır" cavabı (acar — qeydlərin JSON-u)
+CREATE TABLE IF NOT EXISTS eyni_sexs (
+  emekdas_id TEXT PRIMARY KEY REFERENCES emekdaslar(id) ON DELETE CASCADE,
+  esas_id TEXT NOT NULL, kim TEXT NOT NULL, yaradilib TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS eyni_sexs_redd (acar TEXT PRIMARY KEY, kim TEXT NOT NULL, yaradilib TEXT NOT NULL);
+-- məzuniyyət, ödənişli məzuniyyət, ezamiyyət (mezuniyyet.js); bas və son daxildir
+CREATE TABLE IF NOT EXISTS mezuniyyetler (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  emekdas_id TEXT NOT NULL REFERENCES emekdaslar(id) ON DELETE CASCADE,
+  nov TEXT NOT NULL,                    -- mezuniyyet | odenisli | ezamiyyet
+  bas TEXT NOT NULL, son TEXT NOT NULL, qeyd TEXT NOT NULL DEFAULT '',
+  kim TEXT NOT NULL, yaradilib TEXT NOT NULL, yenilenib TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mezuniyyet_tarix ON mezuniyyetler(bas, son);
 `;
 
 /** Başlanğıc şablonlar (HR ilə razılaşdırılıb, 03.11.2026); saatlara nahar fasiləsi daxildir. Sonra paneldən dəyişir. */
@@ -123,6 +147,7 @@ export function bazaAc(yol) {
   sutunElave(db, 'emekdaslar', 'hr_sekil', 'BLOB');   // HR-in (telefon/kompüter) şəkli — kameranınkından üstündür
   sutunElave(db, 'emekdaslar', 'hr_sekil_vaxt', 'TEXT');
   sablonlariYaz(db);
+  ilkinBayramlar(db);
   return db;
 }
 

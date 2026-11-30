@@ -5,7 +5,7 @@ branch `server-panel-test`) əməkdaş keçidlərini qəbul edən və HR üçün
 
 - **Kamera sistemi** (192.0.2.77) olduğu kimi işləyir; əməkdaş keçidlərini və əməkdaş siyahısını (şəkli ilə) bu serverə
   API ilə göndərir. Server əlçatmaz olanda hadisələr kamera kompüterində növbədə gözləyir, itmir.
-- **Bu server** (192.0.2.50): Node.js + SQLite. Login → 4 səhifə:
+- **Bu server** (192.0.2.50): Node.js + SQLite. Login → səhifələr:
   1. **Ümumi görünüş** — ümumi keçid, əməkdaş keçidi, işə gələn əməkdaş, tələbə və tanınmayan sayı; bu gün binada olan,
      gecikən; saat/gün qrafiki; son hadisələr (kamera və növ filtri, 15 san-da bir yenilənir); kamera sisteminin siqnalı.
   2. **Əməkdaşlar** — axtarış (ad, soyad, ata adı, şöbə, vəzifə; "Eli" = "Əli"), şöbə və vəzifə filtri, bu günün
@@ -25,6 +25,10 @@ branch `server-panel-test`) əməkdaş keçidlərini qəbul edən və HR üçün
   5. **Ən çox keçid** — əməkdaşlar giriş-çıxış sayına görə (çoxdan aza): cəmi / giriş / çıxışa görə sıralama, səhifələnən
      (25 / 50 / 100 / 200 sətir), keçid sayı süzgəci, tarix, şöbə, vəzifə, axtarış; sətrə klik → əməkdaşın kartı. Yalnız əməkdaşlar
      (tələbə və tanınmayan HR-a adsız gəlir).
+  6. **Məzuniyyətlər** — məzuniyyət, ödənişli məzuniyyət və ezamiyyət: yaratmaq, dəyişmək, silmək; hazırda / gələcək /
+     bitmiş. "Məzuniyyət yarat" əməkdaşın kartında və şöbənin səhifəsində də var.
+  7. **Şöbələr** — rəsmi bölmələr (rəhbərlik, fakültə, kafedra, şöbə/departament, mərkəz/institut) və "Təyin olunmayıb";
+     şöbənin işçiləri, "Şöbəni dəyiş", **Tabel yarat** (panel cədvəli + Excel), bayram günləri, təkrar qeydlər.
   - Açıq / tünd tema (yan menyuda), mobil görünüş, "son yenilənmə" vaxtı.
 
 Dizayn və API razılaşması: [docs/dizayn.md](docs/dizayn.md).
@@ -54,7 +58,32 @@ Dizayn və API razılaşması: [docs/dizayn.md](docs/dizayn.md).
 - Əməkdaş kartında **İş qrafiki → Dəyiş**: şablon və ya fərdi saat, qüvvəyə minmə tarixi ilə. Əl ilə qoyulan qrafik
   Excel yenidən yüklənəndə dəyişmir.
 - Bütün dəyişikliklər tarixlə qüvvəyə minir: keçmiş günlər həmişə o günkü qrafiklə hesablanır, köhnə hesabatlar dəyişmir.
-- Hadisəsi olmayan iş günü "gəlməyib" sayılır (bayramlar v1-də nəzərə alınmır).
+- Hadisəsi olmayan iş günü "gəlməyib" sayılır (bayram təqvimindəki günlər yox).
+
+## Şöbələr və tabel
+- Rəsmi bölmələr `src/sobeSiyahisi.js`-dədir (kadr siyahısının "Müəssisənin adı" sütunu; sektor, qrup və xidmət ana
+  bölməyə qoşulur). Əməkdaşın şöbəsi: HR-in paneldəki seçimi (`sobe_teyinat`, siyahı yenilənəndə qalır) → kameradakı
+  yazılış → "Təyin olunmayıb". Yazılışda yalnız hərf səhvləri, boşluq və növ sözü ("kafedrası") fərqi bağışlanır;
+  qısaltma və köhnə adlar siyahıdakı `yazilislar`-dadır. Birmənalı olmayan ("IT", "KT") təxmin edilmir, HR seçir.
+- **Tabel** xanası: işdə olduğu saat, tam saata yuvarlanır (7:30 → 8), nahar çıxılmır. `i` — şənbə/bazar, `B` — bayram,
+  `q` — iş günü gəlməyib; istirahət/bayramda işləyibsə saat yazılır. "İşə çıxdığı günlərin sayı" — saatı 0-dan böyük günlər.
+- Çıxış görünməyibsə qrafikin sonu, giriş görünməyibsə qrafikin əvvəli götürülür; mümkün deyilsə (məs. gecə növbəsi)
+  xana boş qalır (istirahət günü — `i`/`B`). Belə xanalar paneldə rənglidir, səbəbi üzərinə gələndə görünür.
+- `q` yazılmır: yalnız paneldən əlavə olunan kadr (kamera onu tanımır — sətri əl ilə doldurun), bu gün və gələcək, əməkdaş sistemə düşməmişdən əvvəl, işdən çıxandan sonra, heç bir əməkdaşın keçidi
+  gəlməyən gün (panel xəbərdarlıq edir). **Bir kamera serveri HR-a qoşulu deyilsə, onun gördüyü keçidlər burada yoxdur və
+  əməkdaş səhvən `q` ala bilər** — tabeldən əvvəl bütün serverlərin qoşulu olduğunu yoxlayın.
+- Hər təqvim ayı Excel-də ayrı vərəqdir (A4 albom); ata adı və imza yerləri boşdur.
+- **Təkrar qeydlər**: adı və soyadı eyni olan qeydlər təklif olunur; HR təsdiqləsə, tabeldə keçidləri birlikdə hesablanır.
+
+## Məzuniyyət, ödənişli məzuniyyət, ezamiyyət
+- Əməkdaş + tarix aralığı (son gün daxildir) + istəyə görə qeyd. Aralıqdakı **iş günləri "gəlməyib" sayılmır**: Ümumi
+  görünüş, Əməkdaşlar, kart, Hesabat (ayrıca sayılır, davamiyyət faizini azaltmır), Excel və tabel eyni qaydadadır
+  (`src/mezuniyyet.js`).
+- Tabeldə **M** — məzuniyyət, **ÖM** — ödənişli məzuniyyət, **E** — ezamiyyət; şənbə-bazar `i`, bayram `B` qalır. Ezamiyyət
+  günü "İşə çıxdığı günlərin sayı"na daxildir, məzuniyyət yox.
+- Məzuniyyət vaxtı kamerada görünübsə, tabeldə kod qalır və xana işarələnir; Hesabatda keçidləri görünür, gecikmə və
+  erkən çıxış sayılmır.
+- Eyni adamın məzuniyyətləri kəsişə bilməz. Təsdiqlənmiş təkrar qeydlər bir adamdır: birinə yazılan hamısına aiddir.
 
 ## Kadr əlavə etmə, şəkil linki, redaktə və silmə
 - **Əməkdaşlar → Kadr əlavə et**: ad, soyad (məcburi), ata adı, şöbə, vəzifə, iş qrafiki şablonu. Yadda saxlananda
@@ -170,7 +199,7 @@ Problem olsa: serverdə `journalctl -u aztu-hr-panel` (və ya `npm start` çıx�
 ## İnkişaf
 ```bash
 npm install
-npm test                 # 24 test: iş vaxtı, axtarış, API, hesabat, Excel, tanınmayanlar
+npm test                 # iş vaxtı, axtarış, API, hesabat, Excel, tanınmayanlar, kadr, şöbələr, tabel, məzuniyyət
 npm start                # .env-dən oxuyur
 ```
 Bilinən: `npm audit` exceljs-in daxili asılılığında (minimatch, arxiv yaradılması) orta səviyyəli xəbərdarlıq göstərir;

@@ -1,8 +1,10 @@
 // Əməkdaş × gün cədvəli və əməkdaş üzrə xülasə: panelin "Əməkdaş" kartı, "Hesabat" səhifəsi və Excel eyni funksiyanı
 // işlədir — ekranda görünən rəqəmlə Excel-dəki rəqəm həmişə eynidir.
 import { sozler } from './axtaris.js';
+import { bayramCemi, isGunuSayilir } from './bayram.js';
 import { buGun, indiYaz } from './db.js';
-import { gunHesabla, gunler, isGunudur, saatYaz, saniye } from './davamiyyet.js';
+import { gunHesabla, gunler, saatYaz, saniye } from './davamiyyet.js';
+import { mezuniyyetXeritesi } from './mezuniyyet.js';
 import { qrafikXeritesi } from './qrafik.js';
 
 const TARIX = /^\d{4}-\d{2}-\d{2}$/;
@@ -106,19 +108,30 @@ export function hadiseXeritesi(db, ids, bas, son) {
 /**
  * Bir əməkdaşın bir günü: gəliş, çıxış, işdə olma/olmama, gecikmə və vəziyyət.
  * q — əməkdaşın həmin günkü qrafiki {isBaslama, isBitme, ad} (qrafik.js); .env konfiqi də bu formadadır.
+ * bayramlar — bayram tarixləri (bayram.js): bayramda gəlməyən "istirahət"dədir.
+ * mezuniyyet — əməkdaşın həmin günkü məzuniyyəti/ezamiyyəti (mezuniyyet.js) və ya null: iş günü gəlməyibsə
+ * "gəlməyib" deyil; gəlibsə gecikmə və erkən çıxış sayılmır. İstirahət günündə nəzərə alınmır.
  */
-export function gunSetri(tarix, hadiseler, q, bugun = buGun(), indiSaat = indiYaz().slice(11)) {
+export function gunSetri(tarix, hadiseler, q, bugun = buGun(), indiSaat = indiYaz().slice(11),
+  { bayramlar = new Set(), mezuniyyet = null } = {}) {
   const g = gunHesabla(hadiseler, { isBaslama: q.isBaslama, isBitme: q.isBitme, indi: tarix === bugun ? indiSaat : null });
   let veziyyet = 'geldi';
-  if (!hadiseler.length) veziyyet = isGunudur(tarix) ? (tarix === bugun ? 'gozlenilir' : 'gelmeyib') : 'istirahet';
-  return { tarix, hefte: hefteGunu(tarix), veziyyet, ...g, qrafik: qrafikQisa(q) };
+  const isGunu = isGunuSayilir(tarix, bayramlar);
+  const m = isGunu ? mezuniyyet : null;
+  if (!hadiseler.length) {
+    if (!isGunu) veziyyet = 'istirahet';
+    else if (m) veziyyet = 'mezuniyyet';
+    else veziyyet = tarix === bugun ? 'gozlenilir' : 'gelmeyib';
+  }
+  return { tarix, hefte: hefteGunu(tarix), veziyyet, ...g, ...(m ? { gecikmeSan: 0, erkenCixisSan: 0 } : {}),
+    mezuniyyet: m, qrafik: qrafikQisa(q) };
 }
 
 export const qrafikQisa = (q) => ({ ad: q.ad ?? 'Standart', baslama: q.isBaslama, bitme: q.isBitme });
 
 /**
  * Əməkdaşlar × günlər. Hadisəsi olmayan iş günü "gəlməyib" sətri olur (əməkdaş sistemə düşəndən sonrakı keçmiş
- * günlər üçün); hadisəsiz şənbə-bazar göstərilmir.
+ * günlər üçün); hadisəsiz şənbə-bazar və bayram göstərilmir.
  */
 export function hesabatQur(db, k, emekdaslar, bas, son) {
   const bugun = buGun();
@@ -126,6 +139,8 @@ export function hesabatQur(db, k, emekdaslar, bas, son) {
   const ids = emekdaslar.map((e) => e.id);
   const xerite = hadiseXeritesi(db, ids, bas, son);
   const qrafik = qrafikXeritesi(db, k, ids, bas, son);
+  const bayramlar = bayramCemi(db, bas, son);
+  const mezuniyyet = mezuniyyetXeritesi(db, bas, son);
   const setirler = [];
   const xulase = [];
   const butunGunler = gunler(bas, son);
@@ -139,6 +154,8 @@ export function hesabatQur(db, k, emekdaslar, bas, son) {
       id: e.id, ad: e.ad, soyad: e.soyad, ata: e.ata, sobe: e.sobe, vezife: e.vezife, aktiv: e.aktiv,
       gelenGun: 0, gelmeyenGun: 0, isdeSan: 0, olmamaSan: 0, gecikmeSayi: 0, gecikmeSan: 0, natamamGun: 0,
       ortaGelis: null, qrafik: qrafikQisa(qrafik(e.id, son)),
+      // rəsmi məzuniyyət (ödənişli də) və ezamiyyət iş günləri; həmin gün gəlsə də sayılır
+      mezuniyyetGun: 0, ezamiyyetGun: 0,
       // keçid sayı (27.11): müddətdəki bütün girişlər və çıxışlar, istirahət günləri də — "ən çox girib-çıxanlar"
       girisSay: 0, cixisSay: 0, kecidSay: 0,
     };
@@ -151,10 +168,14 @@ export function hesabatQur(db, k, emekdaslar, bas, son) {
     let gelisCem = 0;
     for (const tarix of butunGunler) {
       const hadiseler = gunX.get(tarix) ?? [];
-      if (!hadiseler.length && (!isGunudur(tarix) || tarix > bugun || tarix < ilkGun)) continue;
-      const s = gunSetri(tarix, hadiseler, qrafik(e.id, tarix), bugun, indiSaat);
+      const m = mezuniyyet(e.id, tarix);
+      // məzuniyyət rəsmi qeyddir: əməkdaş sistemə düşməmişdən əvvəlki gün də göstərilir
+      if (!hadiseler.length && (!isGunuSayilir(tarix, bayramlar) || tarix > bugun || (tarix < ilkGun && !m))) continue;
+      const s = gunSetri(tarix, hadiseler, qrafik(e.id, tarix), bugun, indiSaat, { bayramlar, mezuniyyet: m });
       if (s.veziyyet === 'gozlenilir') continue;    // bu gün, hələ gəlməyib — "gəlməyib" demək tezdir
       setirler.push({ emekdas: e.id, ad: e.ad, soyad: e.soyad, ata: e.ata, sobe: e.sobe, vezife: e.vezife, ...s });
+      if (s.mezuniyyet) x[s.mezuniyyet.nov === 'ezamiyyet' ? 'ezamiyyetGun' : 'mezuniyyetGun'] += 1;
+      if (s.veziyyet === 'mezuniyyet') continue;
       if (s.veziyyet === 'gelmeyib') { x.gelmeyenGun += 1; continue; }
       x.gelenGun += 1;
       gelisCem += saniye(s.gelis);
