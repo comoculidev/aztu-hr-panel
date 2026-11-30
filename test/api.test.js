@@ -217,7 +217,7 @@ test('çıxış: CSRF başlığı olmadan rədd, sonra sessiya bağlanır', asyn
   assert.equal((await sorgu('/api/men', { kuki })).status, 401);
 });
 
-test('tanınmayanların üzü: qəbul, süzgəc (qapı, tarix, saat), şəkil, 30 gün', async () => {
+test('tanınmayanların üzü: qəbul, "Son hadisələr"də şəkil, 30 gün', async () => {
   const t = buGun();
   const uz = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]).toString('base64');
   const r = await ingest('hadiseler', { hadiseler: [
@@ -227,26 +227,11 @@ test('tanınmayanların üzü: qəbul, süzgəc (qapı, tarix, saat), şəkil, 3
   ] });
   assert.equal(r.json.qebul, 3);
   const kuki = await giris();
-  let s = (await sorgu('/api/taninmayanlar', { kuki })).json;
-  assert.deepEqual(s.siyahi.filter((x) => x.sekil_var).map((x) => x.saat), ['15:20:00', '09:10:00']);
-  assert.equal(s.siyahi[0].adam_no, 'G7');
-  assert.equal(s.sekilliSay, 2);
-  assert.ok(s.say > 2);
-  assert.equal((await sorgu('/api/taninmayanlar?sekilli=1', { kuki })).json.say, 2);
-  // "şəkil yoxdur"un səbəbi: kamera siqnalda şəkil göndərib-göndərmədiyini bildirir (köhnə kamera — null)
-  await ingest('siqnal', { kameralar: [] });
-  assert.equal((await sorgu('/api/taninmayanlar', { kuki })).json.kameraSekil, null);
-  await ingest('siqnal', { kameralar: [], taninmayan_sekli: false });
-  assert.equal((await sorgu('/api/taninmayanlar', { kuki })).json.kameraSekil, false);
-  await ingest('siqnal', { kameralar: [], taninmayan_sekli: true });
-  assert.equal((await sorgu('/api/taninmayanlar', { kuki })).json.kameraSekil, true);
-  s = (await sorgu('/api/taninmayanlar?kamera=T1', { kuki })).json;
-  assert.ok(s.siyahi.every((x) => x.kamera === 'T1'));
-  s = (await sorgu('/api/taninmayanlar?saatBas=15:00&saatSon=16:00', { kuki })).json;
-  assert.deepEqual(s.siyahi.map((x) => x.saat), ['15:20:00']);
-  s = (await sorgu('/api/taninmayanlar?adam=G7', { kuki })).json;
-  assert.equal(s.say, 2);
-  const sekil = await fetch(`${url}/api/hadise-sekil/${s.siyahi[0].no}`, { headers: { Cookie: kuki } });
+  const s = (await sorgu('/api/hadiseler?kateqoriya=taninmayan', { kuki })).json.filter((x) => x.uz_var);
+  assert.deepEqual(s.map((x) => [x.saat, x.adam_no]), [['15:20:00', 'G7'], ['09:10:00', 'G7']]);
+  // "Hadisələr" səhifəsi HR-dan çıxarılıb (30.11.2026): siyahısının API-si də yoxdur
+  assert.equal((await sorgu('/api/taninmayanlar', { kuki })).status, 404);
+  const sekil = await fetch(`${url}/api/hadise-sekil/${s[0].no}`, { headers: { Cookie: kuki } });
   assert.equal(sekil.headers.get('content-type'), 'image/jpeg');
   // əməkdaş hadisəsinin şəkli saxlanmır
   const emekdas = db.prepare("SELECT sekil FROM hadiseler WHERE id = 'u3'").get();
@@ -256,7 +241,6 @@ test('tanınmayanların üzü: qəbul, süzgəc (qapı, tarix, saat), şəkil, 3
               VALUES ('kohne', '2000-01-01', '10:00:00', 'T1', 'giris', 'taninmayan', ?, '')`).run(Buffer.from(uz, 'base64'));
   assert.equal(kohneSekilleriSil(db, 30), 1);
   assert.equal(db.prepare("SELECT sekil FROM hadiseler WHERE id = 'kohne'").get().sekil, null);
-  assert.equal((await sorgu('/api/taninmayanlar?saatBas=25:00', { kuki })).status, 400);
 });
 
 // ---------------------------------------------------------------- iş qrafiki və kadr yükləmə

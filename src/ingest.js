@@ -118,7 +118,7 @@ export function ingestRouter(db, k, log = console) {
           if (qeyd?.telebe) kateqoriya = 'telebe';          // id qalır: HR "əməkdaşdır" desə, keçid də qayıtsın
           else if (!qeyd && telebeHesi.get(idHash(emekdasId))) [kateqoriya, emekdasId, oxs] = ['telebe', null, null];
         }
-        // üz şəkli yalnız tanınmayan üçün saxlanır (HR "Hadisələr"); əməkdaş/tələbə şəkli gəlsə də yazılmır
+        // üz şəkli yalnız tanınmayan üçün saxlanır (HR "Son hadisələr"); əməkdaş/tələbə şəkli gəlsə də yazılmır
         const taninmayan = h.kateqoriya === 'taninmayan';
         qebul += Number(hadiseYaz.run(id, h.tarix, h.saat, metn(h.kamera, 32) || '?', h.istiqamet, kateqoriya,
           emekdasId, oxs, taninmayan ? metn(h.adam_no, 16) || null : null, taninmayan ? jpegOxu(h.sekil) : null,

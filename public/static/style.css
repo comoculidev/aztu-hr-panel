@@ -290,9 +290,6 @@ a.adam:hover b { color: var(--accent); }
 .sehifeleme .olcu-sec { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .sehifeleme .olcu-sec select { min-height: 34px; }
 
-/* bayraq süzgəci (Hadisələr: yalnız şəkilli) */
-.secim { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; padding: 0 4px; }
-.secim input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .qeyd-qutu.ayri { margin: 0 0 16px; line-height: 1.5; }
 .qeyd-qutu code { font-size: 12.5px; padding: 0 4px; border-radius: 4px; background: var(--surface); color: var(--ink); }
 .xeta-qutu { background: var(--bad-soft); color: var(--bad); padding: 10px 14px; border-radius: 9px; margin-bottom: 14px; }
@@ -454,27 +451,8 @@ a.adam:hover b { color: var(--accent); }
 .cedvel-sixi .olcu { min-width: 96px; }
 .cedvel-sixi th { font-size: 11px; letter-spacing: .3px; }
 
-/* ================================================================ Hadisələr: tanınmayanların üzləri */
-.uz-setka { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 14px; padding: 16px 18px; }
-.uz-kart {
-  display: flex; flex-direction: column; text-align: left; padding: 0; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--surface); cursor: pointer; overflow: hidden; color: inherit; transition: transform .12s, box-shadow .12s;
-}
-.uz-kart:hover, .uz-kart:focus-visible { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
-.uz-kart img, .uz-kart .uz-yox { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; background: var(--surface-3); }
-.uz-kart .uz-yox { display: grid; place-items: center; color: var(--ink-3); font-size: 12px; }
-.uz-melumat { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 5px; }
-.uz-melumat .saat { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.2px; }
-.uz-melumat .tarix { color: var(--ink-3); font-size: 12px; }
-.uz-melumat .setir { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+/* ================================================================ tanınmayanın nömrəsi və üzü; pəncərələr (dialog) */
 .g-no { display: inline-flex; align-items: center; border-radius: 6px; padding: 0 7px; font-size: 12px; font-weight: 700; background: var(--warn-soft); color: var(--warn); }
-.saat-sahe { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 9px; padding: 0 6px 0 11px; min-height: 38px; box-shadow: var(--shadow); }
-.saat-sahe span { color: var(--ink-3); font-size: 13px; }
-.saat-sahe input { border: 0; box-shadow: none; min-height: 34px; padding: 4px 6px; background: transparent; }
-.saat-sahe input:focus { outline: none; }
-.saat-sahe button { border: 0; background: transparent; color: var(--ink-3); cursor: pointer; padding: 4px; border-radius: 6px; }
-.saat-sahe button:hover { background: var(--surface-3); color: var(--ink); }
-.saat-sahe button svg { width: 15px; height: 15px; display: block; }
 img.avatar.uz { border-radius: 8px; }
 dialog.uz-pencere { border: 0; border-radius: 16px; padding: 0; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); width: min(440px, calc(100vw - 32px)); }
 dialog.uz-pencere::backdrop { background: rgba(8, 15, 28, .55); }

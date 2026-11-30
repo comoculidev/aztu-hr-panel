@@ -12,22 +12,17 @@ branch `server-panel-test`) əməkdaş keçidlərini qəbul edən və HR üçün
      vəziyyəti üzrə düymələr (binadadır / çıxıb / gəlməyib / gecikib). Əməkdaşın kartı: şəkli, bu gün gəliş/çıxış,
      **günün zaman xətti** (binada / kənarda / iş qrafiki), **kənarda olduğu vaxtlar** — həm saat aralığı, həm müddət
      (`13:35 → 14:44 · 1 saat 9 dəq`) və cəmi, keçidlər, tarixçə (hər gün mini zaman xətti ilə) + Excel.
-  3. **Hadisələr** — tanınmayan keçidlər kameranın çəkdiyi üz şəkli ilə (son 30 gün). Ayrı-ayrı süzgəc: tarix
-     (bu gün, dünən, son 7 / 30 gün, gün seçimi), qapı (kamera), saat aralığı; karta klik → böyük şəkil və
-     "Bu adamın bütün keçidləri" (sistemin yad adama verdiyi G-nömrəsi ilə — başqa qapılarda və qayıdanda).
-     "Yalnız şəkilli" süzgəci. Şəkil gəlmirsə, səhifə səbəbini yazır: kamera kompüterindəki proqram köhnədir
-     (`git pull` + xidməti yenidən başlatmaq) və ya `konfiq.toml`-da `taninmayan_sekli = false`.
-  4. **Hesabat** — gün, ay, son 7 gün və ya aralıq; şöbə, vəzifə, axtarış; sıralanan, səhifələnən (25 / 50 / 100 / 200 sətir) xülasə cədvəli (davamiyyət %,
+  3. **Hesabat** — gün, ay, son 7 gün və ya aralıq; şöbə, vəzifə, axtarış; sıralanan, səhifələnən (25 / 50 / 100 / 200 sətir) xülasə cədvəli (davamiyyət %,
      gəlmədiyi gün, işdə, kənarda, gecikmə, orta gəliş); əməkdaşa klik → yan pəncərədə onun günləri və öz Excel-i;
      **Excel-ə çıxar** — ekranda nə seçilibsə (Xülasə, Gündəlik, Parametrlər vərəqləri).
      Hər əməkdaşın **giriş, çıxış və cəmi keçid sayı** (sütun, sıralanır) və **keçid sayı süzgəci** (ən az — ən çox);
      süzgəc Excel-ə də düşür.
-  5. **Ən çox keçid** — əməkdaşlar giriş-çıxış sayına görə (çoxdan aza): cəmi / giriş / çıxışa görə sıralama, səhifələnən
+  4. **Ən çox keçid** — əməkdaşlar giriş-çıxış sayına görə (çoxdan aza): cəmi / giriş / çıxışa görə sıralama, səhifələnən
      (25 / 50 / 100 / 200 sətir), keçid sayı süzgəci, tarix, şöbə, vəzifə, axtarış; sətrə klik → əməkdaşın kartı. Yalnız əməkdaşlar
      (tələbə və tanınmayan HR-a adsız gəlir).
-  6. **Məzuniyyətlər** — məzuniyyət, ödənişli məzuniyyət və ezamiyyət: yaratmaq, dəyişmək, silmək; hazırda / gələcək /
+  5. **Məzuniyyətlər** — məzuniyyət, ödənişli məzuniyyət və ezamiyyət: yaratmaq, dəyişmək, silmək; hazırda / gələcək /
      bitmiş. "Məzuniyyət yarat" əməkdaşın kartında və şöbənin səhifəsində də var.
-  7. **Şöbələr** — rəsmi bölmələr (rəhbərlik, fakültə, kafedra, şöbə/departament, mərkəz/institut) və "Təyin olunmayıb";
+  6. **Şöbələr** — rəsmi bölmələr (rəhbərlik, fakültə, kafedra, şöbə/departament, mərkəz/institut) və "Təyin olunmayıb";
      şöbənin işçiləri, "Şöbəni dəyiş", **Tabel yarat** (panel cədvəli + Excel), bayram günləri, təkrar qeydlər.
   - Açıq / tünd tema (yan menyuda), mobil görünüş, "son yenilənmə" vaxtı.
 
