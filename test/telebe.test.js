@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bazaAc } from '../src/db.js';
+import { linkYarat } from '../src/emekdasIdare.js';
+import { qrafikYaz } from '../src/qrafik.js';
 import { telebedir, telebeleriSil, telebeleriTap } from '../src/telebe.js';
 
 test('qayda: vəzifədə rəqəm / tələbə sözü, şöbədə qrup kodu', () => {
@@ -19,6 +21,45 @@ test('qayda: tələbə sözü uzun vəzifə adının içindədirsə — əməkda
     'ECNEBI-TELEBELERIN-QEBULU-SEKTORUNUN-MUDIRI', 'MAGISTRATURA-SOBE-MUDIRI', 'Tələbə işləri müdiri']) {
     assert.equal(telebedir('Tədris şöbəsi', v), false, v);
   }
+});
+
+test('qayda: vəzifə yerinə ixtisas, MBA və tələbə statusu; real vəzifə üstündür (kamera ilə eyni)', () => {
+  // nümunələr kamera layihəsinin tests/test_hesabat.py faylı ilə eynidir
+  for (const [vezife, sobe] of [
+    ['KOMP-ELMLERI', 'D'], ['KOMPUTER-ELMLERI', 'Ali'], ['Kompüter elmləri', ''], ['KIMYA-MUHENDISLIYI', 'Ali'],
+    ['AEROKOSMIK-MUHENDISLIK', 'Ali'], ['QIDA-MUHENDISLIYI', 'Masinqayirma ve Metallurgiya'],
+    ['IQTISADIYYAT', 'Ali'], ['IQTISADIYYATTEDRIS-INGILIS-DILI', 'Ali'], ['MENECMENT-INGILIS-DILINDE', 'Ali'],
+    ['INFORMASIYA-TEXNOLOGIYALARI', 'Ali'], ['BIZNESIN-TESKILI-VE-IDARE-EDILMESI', 'Ali'],
+    ['MBA-UMUMI-IDAREETME', ''], ['MBABUSINESS-ANALYTICS', ''], ['MBAIR', ''],
+    ['RI', 'Risklerin idare olunmasi MBA'], ['ECNEBI', 'ITT'], ['ECNABI', 'MBA BB26iD'], ['HAZIRLIQ', 'I2'],
+    ['HAZ', 'Hazirliq'], ['TALEBE', 'Talebe'], ['STAROSTA', ''], ['PHD', ''],
+    ['PRAKTIKANT', 'Komputer muhendisliyi'],
+  ]) assert.equal(telebedir(sobe, vezife), true, `${vezife} | ${sobe}`);
+  for (const [vezife, sobe] of [
+    ['MUHENDIS', 'Radiotexnika ve telekommunikasiya'], ['APARICI-MUHENDIS', 'Emeyin muhafizesi ve TT sobesi'],
+    ['MUHENDIS-MEXANIK', 'Texniki istismar'], ['ELEKTRIK', 'Texniki istismar'], ['BAS-MUHENDISI', ''],
+    ['PROFESSOR-KIMYA-ELMLERI-DOKTORU', ''], ['DOKTORANTMUELLIM', 'Senaye muhendisliyi ve davamli iqtisadiyyat'],
+    ['MBA-PROQRAM-MENECERI', ''], ['MUELLIM', 'MBA'], ['HAZIRLIQ-MUDIRI', ''], ['ECNEBI-DILLER-MUELLIMI', ''],
+    ['KOMPUTER-ELMLERI', 'Dosent'], ['INFORMASIYA-TEXNOLOGIYALARI', 'IT sobesi'], ['IT', 'It'],
+    ['AKKREDITASIYA-VE-MONITORINQ', 'Keyfiyyetin Teminati Sobesi'], ['BINA-NEZARETCISI', 'Teserrufat'],
+    ['XADIME', 'Teserrufat'], ['QIDA-TEHLILI-UZRE-TEXNIK', ''], ['MUHAFIZE', 'Muhafize'],
+  ]) assert.equal(telebedir(sobe, vezife), false, `${vezife} | ${sobe}`);
+});
+
+test('təmizləmə: qrafiki, kadr qeydi və şəkil linki olan tələbə də silinir', () => {
+  const db = bazaAc(':memory:');
+  db.prepare(`INSERT INTO emekdaslar (id, ad, soyad, sobe, vezife, yaradilib, yenilenib)
+    VALUES ('t', 'Tural', 'Qasımov', 'D', 'KOMP-ELMLERI', '', '')`).run();
+  qrafikYaz(db, { emekdasId: 't', bas: '2026-11-01', baslama: '09:00', bitme: '13:00', menbe: 'el', kim: 'hr' });
+  db.prepare("INSERT INTO kadr_melumati (emekdas_id, sira, yuklenib) VALUES ('t', 0, '')").run();
+  db.prepare("INSERT INTO kadr_esleme (sexs_acar, emekdas_id, kim, yaradilib) VALUES ('x', 't', 'hr', '')").run();
+  db.prepare("INSERT INTO emekdas_menbe (emekdas_id, menbe) VALUES ('t', '192.0.2.77')").run();
+  linkYarat(db, 't', 'hr');
+  assert.deepEqual(telebeleriSil(db, telebeleriTap(db).map((e) => e.id)), { emekdas: 1, hadise: 0 });
+  for (const c of ['emekdaslar', 'emekdas_qrafik', 'kadr_melumati', 'kadr_esleme', 'sekil_linkleri', 'emekdas_menbe']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${c}`).get().n, 0, c);
+  }
+  db.close();
 });
 
 test('təmizləmə: tələbənin adı silinir, keçidləri adsız tələbə keçidi olur, əməkdaşa toxunulmur', () => {
