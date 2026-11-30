@@ -356,3 +356,177 @@ test('kadr yükləmə: Excel olmayan və boş fayl 400', async () => {
     assert.equal(c.status, 400);
   }
 });
+
+// ---------------------------------------------------------------- kadr əlavə etmə, redaktə, silmə
+test('sinxron: HR düzəlişi, silinmə və əl ilə kadr qorunur', async () => {
+  const kuki = await giris();
+  const elave = db.prepare(`INSERT INTO emekdaslar (id, ad, soyad, menbe, hr_duzelib, silinib, aktiv, axtaris, yaradilib, yenilenib)
+    VALUES (?, ?, ?, ?, ?, ?, ?, '', '2026-01-01', '2026-01-01')`);
+  elave.run('k1', 'Nərmin', 'Qasımova', 'kamera', 1, 0, 1);
+  elave.run('k2', 'Silinən', 'Adam', 'kamera', 0, 1, 0);
+  elave.run('el-000000000001', 'Paneldən', 'Kadr', 'el', 0, 0, 1);
+  // digər testlərin kamera əməkdaşları da siyahıda qalsın (yoxsa deaktiv olardı)
+  const qalan = db.prepare("SELECT id, ad, soyad, ata, sobe, vezife FROM emekdaslar WHERE aktiv = 1 AND menbe = 'kamera' AND id <> 'k1'").all()
+    .map((e) => ({ ...e }));
+  try {
+    const r = await ingest('emekdaslar', { emekdaslar: [...qalan, { id: 'k1', ad: 'Nermin2', soyad: 'Q' },
+      { id: 'k2', ad: 'X', soyad: 'Y' }, { id: 'k3', ad: 'Yeni', soyad: 'Z' }] });
+    assert.equal(r.status, 200);
+    const s = (id) => db.prepare('SELECT ad, soyad, aktiv, menbe FROM emekdaslar WHERE id = ?').get(id);
+    assert.deepEqual([s('k1').ad, s('k1').soyad], ['Nərmin', 'Qasımova']);
+    assert.equal(s('k2').aktiv, 0);
+    assert.equal(s('el-000000000001').aktiv, 1);
+    assert.deepEqual([s('k3').aktiv, s('k3').menbe], [1, 'kamera']);
+    // HR şəkli kameranınkından üstündür
+    const hr = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), Buffer.alloc(50, 7)]);
+    db.prepare("UPDATE emekdaslar SET sekil = ?, hr_sekil = ? WHERE id = 'k1'").run(Buffer.from(JPEG, 'base64'), hr);
+    const c = await fetch(`${url}/api/emekdaslar/k1/sekil`, { headers: { Cookie: kuki } });
+    assert.deepEqual(Buffer.from(await c.arrayBuffer()), hr);
+    const siyahi = (await sorgu('/api/emekdaslar', { kuki })).json;
+    const el = siyahi.find((e) => e.id === 'el-000000000001');
+    assert.deepEqual([el.menbe, el.hr_duzelib], ['el', 0]);
+    assert.equal(siyahi.find((e) => e.id === 'k1').sekil_var, 1);
+  } finally {
+    db.prepare("DELETE FROM emekdaslar WHERE id IN ('k1', 'k2', 'k3', 'el-000000000001')").run();
+  }
+});
+
+test('kadr idarəsi API: əlavə, redaktə, silmə, link, şəkil', async () => {
+  const kuki = await giris();
+  const stat05 = (await sorgu('/api/qrafik/sablonlar', { kuki })).json.find((s) => s.acar === 'stat_05').id;
+  let id;
+  try {
+    // əlavə: sessiya və CSRF başlığı tələb olunur
+    assert.equal((await sorgu('/api/emekdaslar', { metod: 'POST', govde: { ad: 'Tural', soyad: 'Nəbiyev' } })).status, 401);
+    assert.equal((await sorgu('/api/emekdaslar', { metod: 'POST', govde: { ad: 'Tural', soyad: 'Nəbiyev' }, kuki })).status, 403);
+    assert.equal((await yaz('/api/emekdaslar', { soyad: 'Nəbiyev' }, kuki)).status, 400);
+    assert.equal((await yaz('/api/emekdaslar', { ad: 'Tural', soyad: 'Nəbiyev', sablon_id: 9999 }, kuki)).status, 400);
+    const r = await yaz('/api/emekdaslar', { ad: 'Tural', soyad: 'Nəbiyev', vezife: 'Laborant', sablon_id: stat05 }, kuki);
+    assert.equal(r.status, 201);
+    id = r.json.id;
+    assert.match(id, /^el-[0-9a-f]{12}$/);
+    assert.equal((await sorgu(`/api/emekdaslar/${id}/qrafik`, { kuki })).json.indiki.ad, 'Tam, 0,5 ştat');
+
+    // redaktə
+    assert.equal((await yaz(`/api/emekdaslar/${id}`, { ad: 'Tural', soyad: 'Nəbiyev2' }, kuki, 'PUT')).status, 200);
+    const tapilan = (await sorgu('/api/emekdaslar?q=nebiyev2', { kuki })).json;
+    assert.deepEqual(tapilan.map((e) => [e.id, e.hr_duzelib]), [[id, 1]]);
+    assert.equal((await yaz('/api/emekdaslar/yoxdur', { ad: 'A', soyad: 'B' }, kuki, 'PUT')).status, 404);
+    assert.equal((await yaz(`/api/emekdaslar/${id}`, { ad: '', soyad: 'B' }, kuki, 'PUT')).status, 400);
+
+    // link və QR
+    const l = await yaz(`/api/emekdaslar/${id}/sekil-link`, {}, kuki);
+    assert.equal(l.status, 200);
+    assert.match(l.json.url, /\/sekil\/[A-Za-z0-9_-]{43}$/);
+    assert.ok(l.json.url.startsWith(url));
+    assert.match(l.json.qr, /^data:image\/svg\+xml;base64,/);
+    assert.match(Buffer.from(l.json.qr.split(',')[1], 'base64').toString(), /<svg/);
+    assert.equal(l.json.yerli, true);
+    assert.ok(l.json.bitir > Date.now());
+    const v = (await sorgu(`/api/emekdaslar/${id}/sekil-link`, { kuki })).json;
+    assert.deepEqual([v.aciq, v.istifade], [true, null]);
+    assert.equal((await yaz('/api/emekdaslar/yoxdur/sekil-link', {}, kuki)).status, 404);
+
+    // kompüterdən şəkil
+    const sekil = (govde, tip = 'image/jpeg') => fetch(`${url}/api/emekdaslar/${id}/sekil`, { method: 'POST',
+      headers: { Cookie: kuki, 'X-Aztu': '1', 'Content-Type': tip }, body: govde });
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 5)]);
+    assert.equal((await sekil(jpeg)).status, 200);
+    const c = await fetch(`${url}/api/emekdaslar/${id}/sekil`, { headers: { Cookie: kuki } });
+    assert.deepEqual(Buffer.from(await c.arrayBuffer()), jpeg);
+    const png = await sekil(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+    assert.equal(png.status, 400);
+    assert.match((await png.json()).xeta, /JPEG/);
+    assert.equal((await sekil(Buffer.alloc(6 * 1024 * 1024, 0xff))).status, 413);
+
+    // silmə: siyahıdan çıxır, kart qalır (aktiv 0), sonrakı redaktə və link 404
+    assert.equal((await yaz(`/api/emekdaslar/${id}`, {}, kuki, 'DELETE')).status, 200);
+    assert.ok(!(await sorgu('/api/emekdaslar', { kuki })).json.some((e) => e.id === id));
+    const kart = await sorgu(`/api/emekdaslar/${id}`, { kuki });
+    assert.deepEqual([kart.status, kart.json.aktiv], [200, 0]);
+    assert.equal((await yaz(`/api/emekdaslar/${id}`, { ad: 'A', soyad: 'B' }, kuki, 'PUT')).status, 404);
+    assert.equal((await yaz(`/api/emekdaslar/${id}/sekil-link`, {}, kuki)).status, 404);
+    assert.equal((await yaz(`/api/emekdaslar/${id}`, {}, kuki, 'DELETE')).status, 404);
+  } finally {
+    if (id) {
+      db.prepare('DELETE FROM sekil_linkleri WHERE emekdas_id = ?').run(id);
+      db.prepare('DELETE FROM emekdas_qrafik WHERE emekdas_id = ?').run(id);
+      db.prepare('DELETE FROM emekdaslar WHERE id = ?').run(id);
+    }
+  }
+});
+
+test('telefon şəkil linki: girişsiz, bir dəfəlik', async () => {
+  const kuki = await giris();
+  const id = (await yaz('/api/emekdaslar', { ad: 'Səbinə', soyad: 'Qasımlı', vezife: 'Mühəndis' }, kuki)).json.id;
+  const linkAl = async () => (await yaz(`/api/emekdaslar/${id}/sekil-link`, {}, kuki)).json.url.split('/sekil/')[1];
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 2)]);
+  const gonder = (token, govde, tip = 'image/jpeg') => fetch(`${url}/api/v1/sekil/${token}`, { method: 'POST',
+    headers: { 'Content-Type': tip }, body: govde });
+  try {
+    const token = await linkAl();
+    const sehife = await fetch(`${url}/sekil/${token}`);
+    assert.equal(sehife.status, 200);
+    assert.match(sehife.headers.get('content-type'), /html/);
+    assert.equal(sehife.headers.get('cache-control'), 'no-store');
+    const info = await sorgu(`/api/v1/sekil/${token}`);                    // kukisiz
+    assert.equal(info.status, 200);
+    assert.deepEqual(info.json, { ad: 'Səbinə', soyad: 'Qasımlı' });         // başqa sahə yoxdur
+
+    assert.equal((await gonder(token, jpeg)).status, 200);
+    const v = (await sorgu(`/api/emekdaslar/${id}/sekil-link`, { kuki })).json;
+    assert.equal(v.aciq, false);
+    assert.ok(v.istifade);
+    const c = await fetch(`${url}/api/emekdaslar/${id}/sekil`, { headers: { Cookie: kuki } });
+    assert.deepEqual(Buffer.from(await c.arrayBuffer()), jpeg);
+    const tekrar = await gonder(token, jpeg);
+    assert.equal(tekrar.status, 410);
+    const tj = await tekrar.json();
+    assert.equal(tj.istifade, true);                                         // telefon "qəbul olunub" göstərir
+    assert.match(tj.xeta, /artıq qəbul olunub/);
+    const sonra = await sorgu(`/api/v1/sekil/${token}`);
+    assert.deepEqual([sonra.status, sonra.json.istifade], [410, true]);
+
+    const yeni = await linkAl();
+    const png = await gonder(yeni, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+    assert.equal(png.status, 400);
+    assert.ok([400, 415].includes((await gonder(yeni, jpeg, 'text/plain')).status));
+    assert.equal((await gonder(yeni, Buffer.alloc(6 * 1024 * 1024, 0xff))).status, 413);
+    assert.equal((await sorgu('/api/v1/sekil/yoxdur-token')).status, 404);
+    assert.equal((await gonder('yoxdur-token', jpeg)).status, 404);
+
+    await yaz(`/api/emekdaslar/${id}`, {}, kuki, 'DELETE');
+    assert.equal((await sorgu(`/api/v1/sekil/${yeni}`)).status, 410);
+    assert.equal((await gonder(yeni, jpeg)).status, 410);
+  } finally {
+    db.prepare('DELETE FROM sekil_linkleri WHERE emekdas_id = ?').run(id);
+    db.prepare('DELETE FROM emekdaslar WHERE id = ?').run(id);
+  }
+});
+
+test('silinən kadrın keçmiş hadisələri hesabatda qalır', async () => {
+  const kuki = await giris();
+  const id = (await yaz('/api/emekdaslar', { ad: 'Rəna', soyad: 'Kərimli' }, kuki)).json.id;
+  db.prepare("UPDATE emekdaslar SET yaradilib = '2026-10-01 00:00:00' WHERE id = ?").run(id);
+  db.prepare(`INSERT INTO hadiseler (id, tarix, saat, kamera, istiqamet, kateqoriya, emekdas_id, alindi)
+    VALUES ('sil-1', '2026-10-15', '09:05:00', 'T1', 'giris', 'emekdas', ?, '')`).run(id);
+  try {
+    await yaz(`/api/emekdaslar/${id}`, {}, kuki, 'DELETE');
+    const h = (await sorgu('/api/hesabat?bas=2026-10-01&son=2026-10-31', { kuki })).json;
+    const x = h.xulase.find((e) => e.id === id);
+    assert.ok(x, 'silinən kadr keçmiş ayın hesabatında olmalıdır');
+    assert.equal(x.gelenGun, 1);
+    const bos = (await sorgu('/api/hesabat?bas=2026-09-01&son=2026-09-30', { kuki })).json;
+    assert.ok(!bos.xulase.some((e) => e.id === id));                         // hadisəsi olmayan dövrdə yoxdur
+    const c = await fetch(`${url}/api/hesabat/excel?bas=2026-10-01&son=2026-10-31`, { headers: { Cookie: kuki } });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await c.arrayBuffer()));
+    let var_ = false;
+    wb.worksheets[0].eachRow((r) => { if (r.values.includes('Kərimli')) var_ = true; });
+    assert.ok(var_, 'Excel-də də olmalıdır');
+  } finally {
+    db.prepare("DELETE FROM hadiseler WHERE id = 'sil-1'").run();
+    db.prepare('DELETE FROM sekil_linkleri WHERE emekdas_id = ?').run(id);
+    db.prepare('DELETE FROM emekdaslar WHERE id = ?').run(id);
+  }
+});

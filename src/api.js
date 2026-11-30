@@ -8,6 +8,7 @@ import { AZ, SorguXetasi, araliq, emekdasSec, gunSetri, hesabatQur, kecidHeddi, 
 import { ipNormal, siqnalCemi, siqnallariOxu } from './ingest.js';
 import { qrafikTap, qrafikXeritesi } from './qrafik.js';
 import { qrafikRouter } from './qrafikApi.js';
+import { emekdasRouter } from './emekdasApi.js';
 
 export const KUKI = 'aztu_hr';
 const KATEQORIYA = new Set(['emekdas', 'telebe', 'taninmayan', 'diger']);
@@ -219,9 +220,10 @@ export function apiRouter(db, k, log = console) {
   });
 
   r.get('/emekdaslar/:id/sekil', (req, res) => {
-    const x = db.prepare('SELECT sekil FROM emekdaslar WHERE id = ?').get(req.params.id);
+    // HR-in şəkli (telefon/kompüter) varsa o, yoxsa kameranın şəkli
+    const x = db.prepare('SELECT COALESCE(hr_sekil, sekil) AS sekil FROM emekdaslar WHERE id = ?').get(req.params.id);
     if (!x?.sekil) return res.status(404).end();
-    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' }).send(Buffer.from(x.sekil));
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-cache' }).send(Buffer.from(x.sekil));
   });
 
   r.get('/emekdaslar/:id/tarixce', (req, res) => {
@@ -249,7 +251,7 @@ export function apiRouter(db, k, log = console) {
   r.get('/hesabat', (req, res) => {
     const { bas, son } = araliq(req.query);
     const f = hesabatFiltri(req.query);
-    const h = suzulmusHesabat(req.query, emekdasSec(db, f), bas, son);
+    const h = suzulmusHesabat(req.query, emekdasSec(db, { ...f, araliq: { bas, son } }), bas, son);
     // bütün əməkdaşlar üçün gün-gün cədvəl böyükdür: ekrana yalnız xülasə, seçilmiş əməkdaş üçün günlər də
     res.json({ bas, son, xulase: h.xulase, setirler: f.emekdas ? h.setirler : undefined });
   });
@@ -267,7 +269,7 @@ export function apiRouter(db, k, log = console) {
   r.get('/hesabat/excel', asinxron(async (req, res) => {
     const { bas, son } = araliq(req.query);
     const f = hesabatFiltri(req.query);
-    const emekdaslar = emekdasSec(db, f);
+    const emekdaslar = emekdasSec(db, { ...f, araliq: { bas, son } });
     const h = suzulmusHesabat(req.query, emekdaslar, bas, son);
     const filtr = [f.q && `axtarış "${f.q}"`, f.sobe && `şöbə: ${f.sobe}`, f.vezife && `vəzifə: ${f.vezife}`,
       f.emekdas && emekdaslar[0] && `əməkdaş: ${emekdaslar[0].ad} ${emekdaslar[0].soyad}`, heddMetni(h.hedd)].filter(Boolean).join(', ');
@@ -280,6 +282,7 @@ export function apiRouter(db, k, log = console) {
     }).send(Buffer.from(buf));
   }));
 
+  r.use(emekdasRouter(db, k, log));
   r.use(qrafikRouter(db, k, log));
 
   r.use((err, req, res, next) => {

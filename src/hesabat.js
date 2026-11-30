@@ -28,17 +28,22 @@ export function araliq(q) {
 }
 
 /** Əməkdaşları süzür: q (ad, soyad, ata adı, şöbə, vəzifə — diakritiksiz), şöbə, vəzifə, id */
-export function emekdasSec(db, { q = '', sobe = '', vezife = '', emekdas = '', hamisi = false } = {}) {
+export function emekdasSec(db, { q = '', sobe = '', vezife = '', emekdas = '', hamisi = false, araliq: dovr = null } = {}) {
   const sert = [];
   const par = [];
-  if (!hamisi && !emekdas) sert.push('aktiv = 1');
+  // hesabat dövrü verilibsə: silinmiş/deaktiv əməkdaş həmin dövrdə keçidi varsa hesabatda qalır (keçmiş itməsin)
+  if (!hamisi && !emekdas && dovr) {
+    sert.push('(aktiv = 1 OR EXISTS (SELECT 1 FROM hadiseler h WHERE h.emekdas_id = emekdaslar.id AND h.tarix BETWEEN ? AND ?))');
+    par.push(dovr.bas, dovr.son);
+  } else if (!hamisi && !emekdas) sert.push('aktiv = 1');
   if (emekdas) { sert.push('id = ?'); par.push(emekdas); }
   if (sobe) { sert.push('sobe = ?'); par.push(sobe); }
   if (vezife) { sert.push('vezife = ?'); par.push(vezife); }
   for (const s of sozler(q).slice(0, 8)) { sert.push("axtaris LIKE ? ESCAPE '\\'"); par.push(`%${s.replace(/[\\%_]/g, '\\$&')}%`); }
   const where = sert.length ? `WHERE ${sert.join(' AND ')}` : '';
   // SQLite "Ə", "İ", "Ş"-ni Z-dən sonra qoyur — sıralama Azərbaycan əlifbası ilə JS-də
-  return db.prepare(`SELECT id, ad, soyad, ata, sobe, vezife, aktiv, sekil IS NOT NULL AS sekil_var, yaradilib
+  return db.prepare(`SELECT id, ad, soyad, ata, sobe, vezife, aktiv, menbe, hr_duzelib, silinib,
+                     (hr_sekil IS NOT NULL OR sekil IS NOT NULL) AS sekil_var, yaradilib
                      FROM emekdaslar ${where}`).all(...par)
     .sort((a, b) => AZ.compare(a.soyad, b.soyad) || AZ.compare(a.ad, b.ad) || AZ.compare(a.ata, b.ata));
 }
