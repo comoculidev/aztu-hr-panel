@@ -6,6 +6,9 @@ import ExcelJS from 'exceljs';
 import { appQur } from '../src/app.js';
 import { istifadeciYaz } from '../src/auth.js';
 import { bazaAc, buGun, kohneSekilleriSil } from '../src/db.js';
+import { sobeTamAd, sobeTap } from '../src/sobe.js';
+
+const KIBER = sobeTap('Kibertəhlükəsizlik').sobe.id;
 
 process.env.TZ = 'Asia/Baku';
 const sakit = { info() {}, warn() {}, error() {} };
@@ -145,7 +148,9 @@ test('panel: ümumi, hadisələr, axtarış, əməkdaş kartı, hesabat', async 
   assert.deepEqual(axtar.map((e) => e.id), [ALI]);
   assert.equal(axtar[0].bugun.gelis, '08:55:00');
   assert.equal((await sorgu('/api/emekdaslar?q=memmedova', { kuki })).json.length, 0);   // deaktiv
-  assert.equal((await sorgu(`/api/emekdaslar?sobe=${encodeURIComponent('Kibertəhlükəsizlik')}`, { kuki })).json.length, 1);
+  assert.equal((await sorgu(`/api/emekdaslar?sobe=${KIBER}`, { kuki })).json.length, 1);
+  assert.equal((await sorgu('/api/emekdaslar?sobe=tedris-sobesi', { kuki })).json.length, 0);
+  assert.equal((await sorgu('/api/emekdaslar?sobe=yoxdur', { kuki })).status, 400);
 
   const kart = (await sorgu(`/api/emekdaslar/${encodeURIComponent(ALI)}`, { kuki })).json;
   assert.equal(kart.bugun.gelis, '08:55:00');
@@ -158,7 +163,7 @@ test('panel: ümumi, hadisələr, axtarış, əməkdaş kartı, hesabat', async 
   assert.equal(tarixce.setirler[0].gelis, '08:55:00');
 
   const f = (await sorgu('/api/filtrler', { kuki })).json;
-  assert.deepEqual(f.sobeler, ['Kibertəhlükəsizlik']);
+  assert.deepEqual(f.sobeler.map((q) => q.sobeler), [[{ id: KIBER, ad: sobeTamAd(KIBER) }]]);
 
   const hes = (await sorgu('/api/hesabat', { kuki })).json;
   assert.equal(hes.xulase.length, 1);
@@ -172,7 +177,7 @@ test('panel: ümumi, hadisələr, axtarış, əməkdaş kartı, hesabat', async 
 
 test('Excel: ekrandakı süzgəclə', async () => {
   const kuki = await giris();
-  const c = await fetch(`${url}/api/hesabat/excel?sobe=${encodeURIComponent('Kibertəhlükəsizlik')}`, { headers: { Cookie: kuki } });
+  const c = await fetch(`${url}/api/hesabat/excel?sobe=${KIBER}`, { headers: { Cookie: kuki } });
   assert.equal(c.status, 200);
   assert.match(c.headers.get('content-disposition'), /davamiyyet_/);
   const wb = new ExcelJS.Workbook();

@@ -11,6 +11,7 @@ import { mezuniyyetRouter } from './mezuniyyetApi.js';
 import { qrafikTap, qrafikXeritesi } from './qrafik.js';
 import { qrafikRouter } from './qrafikApi.js';
 import { emekdasRouter } from './emekdasApi.js';
+import { sobeSuzgeci, sobeTamAd } from './sobe.js';
 import { sobeRouter } from './sobeApi.js';
 
 export const KUKI = 'aztu_hr';
@@ -159,7 +160,7 @@ export function apiRouter(db, k, log = console) {
     const siyahi = (sutun) => db.prepare(`SELECT DISTINCT ${sutun} AS v FROM emekdaslar WHERE aktiv = 1 AND ${sutun} <> ''`)
       .all().map((x) => x.v).sort(AZ.compare);
     res.json({
-      sobeler: siyahi('sobe'), vezifeler: siyahi('vezife'),
+      sobeler: sobeSuzgeci(db, emekdasSec(db)), vezifeler: siyahi('vezife'),
       kameralar: db.prepare('SELECT DISTINCT kamera AS v FROM hadiseler ORDER BY kamera').all().map((x) => x.v),
     });
   });
@@ -250,7 +251,7 @@ export function apiRouter(db, k, log = console) {
     const f = hesabatFiltri(req.query);
     const emekdaslar = emekdasSec(db, { ...f, araliq: { bas, son } });
     const h = suzulmusHesabat(req.query, emekdaslar, bas, son);
-    const filtr = [f.q && `axtarış "${f.q}"`, f.sobe && `şöbə: ${f.sobe}`, f.vezife && `vəzifə: ${f.vezife}`,
+    const filtr = [f.q && `axtarış "${f.q}"`, f.sobe && `şöbə: ${sobeTamAd(f.sobe)}`, f.vezife && `vəzifə: ${f.vezife}`,
       f.emekdas && emekdaslar[0] && `əməkdaş: ${emekdaslar[0].ad} ${emekdaslar[0].soyad}`, heddMetni(h.hedd)].filter(Boolean).join(', ');
     const buf = await excelYaz(h, { bas, son, filtr, istifadeci: req.istifadeci.ad, k });
     const ad = `davamiyyet_${bas}${bas === son ? '' : `_${son}`}.xlsx`;

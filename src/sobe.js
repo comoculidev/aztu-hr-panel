@@ -52,6 +52,11 @@ const acarYaz = (x) => normal(`${x.ana} ${x.ad}`).replace(/ /g, '-');
 export const SOBELER = BOLMELER.map((x) => ({ id: acarYaz(x), ad: x.ad, nov: x.nov, ana: x.ana }));
 const XERITE = new Map(SOBELER.map((s) => [s.id, s]));
 export const sobeAl = (id) => XERITE.get(id) ?? null;
+/** "Magistratura şöbəsi — Yüksək təhsil institutu": eyni adlı bölmələr qarışmasın */
+export const sobeTamAd = (id) => {
+  const x = sobeAl(id);
+  return id === TEYINSIZ ? 'Təyin olunmayıb' : x ? `${x.ad}${x.ana ? ` — ${x.ana}` : ''}` : '';
+};
 
 // axtarış cədvəli: hər bölmənin adı və tanınan yazılışları
 const ADLAR = BOLMELER.flatMap((x, i) => (x.elle ? [] : [x.ad, ...x.yazilislar].map((metn) => {
@@ -131,3 +136,14 @@ export function sobeYaz(db, { emekdasId, sobe, kim }) {
 export const sobeQruplari = (say) => NOVLER.map(([nov, ad]) => ({
   nov, ad, sobeler: SOBELER.filter((s) => s.nov === nov).map((s) => ({ ...s, say: say(s.id) })),
 }));
+
+/** Şöbə süzgəcinin siyahısı: yalnız işçisi olan rəsmi bölmələr, qruplarla; sonda "Təyin olunmayıb" */
+export function sobeSuzgeci(db, emekdaslar) {
+  const tap = sobeXeritesi(db);
+  const var_ = new Set(emekdaslar.map((e) => tap(e).sobe?.id ?? TEYINSIZ));
+  const qruplar = NOVLER.map(([nov, ad]) => ({
+    ad, sobeler: SOBELER.filter((x) => x.nov === nov && var_.has(x.id)).map((x) => ({ id: x.id, ad: sobeTamAd(x.id) })),
+  })).filter((q) => q.sobeler.length);
+  if (var_.has(TEYINSIZ)) qruplar.push({ ad: 'Digər', sobeler: [{ id: TEYINSIZ, ad: sobeTamAd(TEYINSIZ) }] });
+  return qruplar;
+}

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bazaAc, indiYaz } from '../src/db.js';
 import { SorguXetasi, emekdasSec, hesabatQur, kecidHeddi, kecideGore, kecidReytinqi } from '../src/hesabat.js';
+import { TEYINSIZ, sobeTap } from '../src/sobe.js';
 
 const k = { isBaslama: '09:00', isBitme: '18:00' };
 
@@ -58,5 +59,5 @@ test('ən çox keçid reytinqi: çoxdan aza, giriş/çıxışa görə, limit və
   assert.deepEqual(kecidReytinqi(db, emekdasSec(db), '2026-10-26', '2026-10-27', { limit: 1 }), {
     cem: 3, siyahi: [r.siyahi[0]] });
   assert.deepEqual(kecidReytinqi(db, emekdasSec(db), '2026-10-26', '2026-10-27', { min: 1 }).siyahi.map((x) => x.id), ['a', 'b']);
-  assert.deepEqual(kecidReytinqi(db, emekdasSec(db, { sobe: 'Mühasibatlıq' }), '2026-10-26', '2026-10-27').siyahi.map((x) => x.id), ['b', 'c']);
+  assert.deepEqual(kecidReytinqi(db, emekdasSec(db, { sobe: sobeTap('Mühasibatlıq').sobe?.id ?? TEYINSIZ }), '2026-10-26', '2026-10-27').siyahi.map((x) => x.id), ['b', 'c']);
 });

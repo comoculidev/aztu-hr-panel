@@ -560,6 +560,10 @@ const E_OLCULER = [20, 50, 100];
 let FILTR = null;
 const filtrlerAl = async () => { if (!FILTR) FILTR = await api('/api/filtrler'); return FILTR; };
 const secimler = (siyahi, secili, bos) => `<option value="">${bos}</option>${siyahi.map((v) => `<option${v === secili ? ' selected' : ''}>${esc(v)}</option>`).join('')}`;
+// şöbə süzgəci: rəsmi bölmələr (Şöbələr səhifəsi ilə eyni); kameradakı fərqli yazılışlar bir bölmədə birləşir
+const sobeSecimleri = (qruplar, secili) => `<option value="">Bütün şöbələr</option>${qruplar.map((g) => `<optgroup label="${esc(g.ad)}">${g.sobeler
+  .map((s) => `<option value="${esc(s.id)}"${s.id === secili ? ' selected' : ''}>${esc(s.ad)}</option>`).join('')}</optgroup>`).join('')}`;
+const sobeSuzgecAdi = (id) => (id ? FILTR?.sobeler.flatMap((g) => g.sobeler).find((s) => s.id === id)?.ad ?? '' : '');
 
 const STATUSLAR = [
   ['hamisi', 'Hamısı', () => true],
@@ -593,7 +597,7 @@ async function emekdaslarSehife() {
   q.addEventListener('keydown', (e) => { if (e.key === 'Escape') { q.value = ''; E.q = ''; E.sehife = 0; emekdaslarYukle(); } });
   for (const [id, a] of [['#e-sobe', 'sobe'], ['#e-vezife', 'vezife']]) $(id).addEventListener('change', (e) => { E[a] = e.target.value; E.sehife = 0; emekdaslarYukle(); });
   filtrlerAl().then((f) => {
-    $('#e-sobe').innerHTML = secimler(f.sobeler, E.sobe, 'Bütün şöbələr');
+    $('#e-sobe').innerHTML = sobeSecimleri(f.sobeler, E.sobe);
     $('#e-vezife').innerHTML = secimler(f.vezifeler, E.vezife, 'Bütün vəzifələr');
   }).catch(() => {});
   telebeSayiYaz();
@@ -841,7 +845,7 @@ async function hesabatSehife() {
   kecidSuzgeciQosul('h', H, hesabatYukle);
   $('#h-excel').addEventListener('click', (e) => excelEndir(hesabatParam(), e.currentTarget));
   filtrlerAl().then((f) => {
-    $('#h-sobe').innerHTML = secimler(f.sobeler, H.sobe, 'Bütün şöbələr');
+    $('#h-sobe').innerHTML = sobeSecimleri(f.sobeler, H.sobe);
     $('#h-vezife').innerHTML = secimler(f.vezifeler, H.vezife, 'Bütün vəzifələr');
   }).catch(() => {});
   await hesabatYukle();
@@ -851,7 +855,7 @@ async function hesabatYukle() {
   const qab = $('#h-cedvel');
   if (!qab) return;
   const hedd = H.kecidMin !== '' && H.kecidMax !== '' ? `${H.kecidMin}–${H.kecidMax}` : H.kecidMin !== '' ? `≥ ${H.kecidMin}` : H.kecidMax !== '' ? `≤ ${H.kecidMax}` : '';
-  const f = [H.sobe, H.vezife, H.q && `"${H.q}"`, hedd && `keçid ${hedd}`].filter(Boolean);
+  const f = [sobeSuzgecAdi(H.sobe), H.vezife, H.q && `"${H.q}"`, hedd && `keçid ${hedd}`].filter(Boolean);
   $('#h-izah').textContent = `${muddetMetni(H.m)} · Excel: ${f.length ? f.join(', ') : 'bütün aktiv əməkdaşlar'}`;
   qab.classList.add('gozle');
   try {
@@ -1026,7 +1030,7 @@ async function kecidlerSehife() {
     });
   }
   filtrlerAl().then((f) => {
-    $('#k-sobe').innerHTML = secimler(f.sobeler, KC.sobe, 'Bütün şöbələr');
+    $('#k-sobe').innerHTML = sobeSecimleri(f.sobeler, KC.sobe);
     $('#k-vezife').innerHTML = secimler(f.vezifeler, KC.vezife, 'Bütün vəzifələr');
   }).catch(() => {});
   await kecidlerYukle();
@@ -1646,6 +1650,7 @@ function sobeSecPencere(e, sobe, qruplar) {
       <button class="dugme" type="button" data-bagla>Ləğv et</button><button class="dugme esasli" type="button" id="ss-yaz">Yadda saxla</button></div>`);
   const yaz = (dugme, deyer) => gozleIsle(dugme, async () => {
     await postJson(`/api/emekdaslar/${encodeURIComponent(e.id)}/sobe`, { sobe: deyer });
+    FILTR = null;              // süzgəcdə yeni bölmə görünə bilər
     d.close();
     yonlendir();
   });

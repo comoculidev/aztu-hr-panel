@@ -10,7 +10,7 @@ import { gunler } from '../src/davamiyyet.js';
 import { bazaAc } from '../src/db.js';
 import { eyniAyir, eyniRedd, eyniSiyahi, eyniTesdiq, eyniXeritesi } from '../src/eyniSexs.js';
 import { SorguXetasi, emekdasSec, hesabatQur } from '../src/hesabat.js';
-import { SOBELER, mesafe, sobeTap, sobeXeritesi, sobeYaz } from '../src/sobe.js';
+import { SOBELER, TEYINSIZ, mesafe, sobeSuzgeci, sobeTamAd, sobeTap, sobeXeritesi, sobeYaz } from '../src/sobe.js';
 import { BOLMELER, QEYRI_MUEYYEN } from '../src/sobeSiyahisi.js';
 
 const k = { isBaslama: '09:00', isBitme: '17:30' };
@@ -104,6 +104,27 @@ test('təkrar qeydlər: təklif, təsdiq, qrupların birləşməsi, ayırma və 
   for (const sehv of [[], ['a1'], ['a1', 'a1'], ['a1', 'yoxdur'], 'a1', undefined]) {
     assert.throws(() => eyniTesdiq(db, sehv, 'hr'), SorguXetasi);
   }
+});
+
+test('şöbə süzgəci: kamerada fərqli yazılan eyni bölmə birləşir, HR-in təyini nəzərə alınır', () => {
+  const yti = id('Yüksək təhsil institutu');
+  const magistr = id('Magistratura şöbəsi');
+  const db = baza([['a', 'Əli', 'Vəliyev', 'YTI'], ['b', 'Leyla', 'Məmmədova', 'YTI'], ['c', 'Nigar', 'Əliyeva', 'YTI'],
+    ['d', 'Orxan', 'Həsənov', 'Yuksek tehsil inistutu'], ['e', 'Aysel', 'Quliyeva', 'Magistr sobesi'],
+    ['f', 'Tural', 'Nümunəli', 'Usta'], ['g', 'Rəşad', 'Sınaqov', 'YTI', '', 0]]);
+  const idler = (sobe, elave = {}) => emekdasSec(db, { sobe, ...elave }).map((e) => e.id).sort();
+  assert.deepEqual(idler(yti), ['a', 'b', 'c', 'd']);                 // deaktiv "g" əvvəlki kimi görünmür
+  assert.deepEqual(idler(yti, { hamisi: true }), ['a', 'b', 'c', 'd', 'g']);
+  assert.deepEqual([idler(magistr), idler(TEYINSIZ), idler('')], [['e'], ['f'], ['a', 'b', 'c', 'd', 'e', 'f']]);
+  assert.throws(() => idler('YTI'), SorguXetasi);
+  sobeYaz(db, { emekdasId: 'f', sobe: yti, kim: 'hr' });
+  assert.deepEqual([idler(yti), idler(TEYINSIZ)], [['a', 'b', 'c', 'd', 'f'], []]);
+  // siyahıda yalnız işçisi olan bölmələr; süzgəclərin cəmi bütün işçilərdir (heç kim süzgəcdən kənarda qalmır)
+  const siyahi = sobeSuzgeci(db, emekdasSec(db)).flatMap((q) => q.sobeler);
+  assert.deepEqual(siyahi.map((x) => x.id).sort(), [magistr, yti].sort());
+  assert.equal(siyahi.find((x) => x.id === magistr).ad, 'Magistratura şöbəsi — Yüksək təhsil institutu');
+  assert.equal(siyahi.flatMap((x) => idler(x.id)).length, emekdasSec(db).length);
+  assert.deepEqual([sobeTamAd(TEYINSIZ), sobeTamAd('yoxdur')], ['Təyin olunmayıb', '']);
 });
 
 test('API: giriş tələb olunur, şöbə siyahısı, təyin, tabel və Excel', async () => {
